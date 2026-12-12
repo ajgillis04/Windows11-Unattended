@@ -25,11 +25,14 @@
   .\Publish-Build.ps1 -WhatIf         # show what would change, change nothing
 #>
 param(
-    [ValidateSet('Usb', 'Nas', 'Pxe')] [string[]]$Target = @('Usb', 'Nas', 'Pxe'),
+    [string[]]$Target = @('Usb', 'Nas', 'Pxe'),
     [switch]$SkipPxeBuild,
     [switch]$WhatIf
 )
 $ErrorActionPreference = 'Stop'
+# "Usb,Nas" arrives as one string under powershell -File, so split it here
+$Target = @($Target | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ })
+foreach ($x in $Target) { if ($x -notin 'Usb', 'Nas', 'Pxe') { throw "Unknown target '$x' (use Usb, Nas, Pxe)." } }
 $repo = Split-Path $PSScriptRoot
 $settingsFile = Join-Path $repo 'settings.local.psd1'
 if (-not (Test-Path $settingsFile)) { throw "No settings.local.psd1 (copy settings.example.psd1 and fill it in)." }
