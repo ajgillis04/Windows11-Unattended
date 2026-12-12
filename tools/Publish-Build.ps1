@@ -66,10 +66,23 @@ function Get-LocalHashes([hashtable]$files) {
 function Test-SafePath([string]$p) { if ($p -match "['`r`n]") { throw "Path can't contain quotes or line breaks: $p" } }
 
 function Invoke-Remote($t, [string]$command) {
-    # -n: don't read stdin (it never closes when this script itself runs over SSH)
-    $out = & ssh.exe -n -i (Expand-Home $t.Key) -o BatchMode=yes -o ConnectTimeout=15 $t.Ssh $command
-    if ($LASTEXITCODE -ne 0) { throw "ssh $($t.Ssh) failed ($LASTEXITCODE): $command" }
-    $out
+    # Output goes through a file: capturing ssh.exe's output directly can hang when this
+    # script itself runs over SSH. -n: don't read stdin. $command has no double quotes.
+    $f = [IO.Path]::GetTempFileName()
+    try {
+        $p = Start-Process ssh.exe -NoNewWindow -Wait -PassThru -RedirectStandardOutput $f -ArgumentList @(
+            '-n', '-i', "`"$(Expand-Home $t.Key)`"", '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', $t.Ssh, "`"$command`"")
+        if ($p.ExitCode -ne 0) { throw "ssh $($t.Ssh) failed ($($p.ExitCode)): $command" }
+        Get-Content -LiteralPath $f
+    } finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+}
+function Invoke-Sftp($t, [string]$batchFile) {
+    $f = [IO.Path]::GetTempFileName()
+    try {
+        $p = Start-Process sftp.exe -NoNewWindow -Wait -PassThru -RedirectStandardOutput $f -ArgumentList @(
+            '-q', '-i', "`"$(Expand-Home $t.Key)`"", '-o', 'BatchMode=yes', '-b', "`"$batchFile`"", $t.Ssh)
+        return $p.ExitCode
+    } finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
 }
 function Get-RemoteHashes($t, [string]$dir, [string[]]$exclude = @()) {
     Test-SafePath $dir
@@ -105,8 +118,7 @@ function Sync-Remote($t, [string]$name, [hashtable]$files, [string]$dir, [string
     foreach ($f in $delete) { $batch.Add("rm `"$dir/$f`"") }
     $bf = Join-Path $env:TEMP "publish-$name.sftp"
     [IO.File]::WriteAllLines($bf, $batch)
-    & sftp.exe -q -i (Expand-Home $t.Key) -o BatchMode=yes -b $bf $t.Ssh | Out-Null
-    $code = $LASTEXITCODE
+    $code = Invoke-Sftp $t $bf
     Remove-Item $bf -Force
     if ($code -ne 0) { throw "sftp to $($t.Ssh) failed ($code)" }
 
@@ -172,8 +184,7 @@ if ($Target -contains 'Nas' -and $cfg.PublishNas) {
             Say "  ISO: sending $isoName ($([math]::Round((Get-Item $outIso).Length / 1GB, 1)) GB)..."
             $bf = Join-Path $env:TEMP "publish-iso.sftp"
             [IO.File]::WriteAllLines($bf, @("put `"$($outIso.Replace('\', '/'))`" `"$dest.new`""))
-            & sftp.exe -q -i (Expand-Home $t.Key) -o BatchMode=yes -b $bf $t.Ssh | Out-Null
-            $code = $LASTEXITCODE; Remove-Item $bf -Force
+            $code = Invoke-Sftp $t $bf; Remove-Item $bf -Force
             if ($code -ne 0) { throw "sftp of the ISO failed ($code)" }
             $got = "$(Invoke-Remote $t "md5sum '$dest.new'")".Split(' ')[0]
             if ($got -ne $want) { [void](Invoke-Remote $t "rm -f '$dest.new'"); throw "ISO checksum on the NAS doesn't match; the old ISO was left in place." }
