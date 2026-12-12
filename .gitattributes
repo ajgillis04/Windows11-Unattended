@@ -1,0 +1,5 @@
+# Windows scripts and answer files: always CRLF in the working tree
+* text=auto eol=crlf
+*.exe binary
+*.png binary
+*.iso binary
