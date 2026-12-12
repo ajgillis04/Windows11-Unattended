@@ -1,0 +1,68 @@
+<#
+  Build-Win11Iso.ps1 - makes the custom Windows 11 ISO.
+
+  1. Copies a stock Microsoft ISO into WorkFolder (fresh every time).
+  2. Lays media\ over it: autounattend.xml, ReadmeWin11.txt, sources\$OEM$ (the scripts).
+  3. Fills in the {{PLACEHOLDERS}} from settings.local.psd1 (keys, time zone, Wi-Fi).
+  4. Builds the bootable ISO with oscdimg (BIOS + UEFI).
+
+  Run in an elevated PowerShell (mounting an ISO needs admin):
+    powershell -ExecutionPolicy Bypass -File tools\Build-Win11Iso.ps1
+#>
+param([string]$Settings)
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+if (-not $Settings) { $Settings = Join-Path $repo 'settings.local.psd1' }
+if (-not (Test-Path $Settings)) { throw "No settings file. Copy settings.example.psd1 to settings.local.psd1 and fill it in." }
+$cfg = Import-PowerShellDataFile $Settings
+function Get-RepoPath([string]$p) { if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $repo $p } }
+
+$iso     = Get-RepoPath $cfg.StockIso
+$outIso  = Get-RepoPath $cfg.OutputIso
+$work    = Get-RepoPath $cfg.WorkFolder
+$oscdimg = Get-RepoPath $cfg.Oscdimg
+foreach ($f in $iso, $oscdimg) { if (-not (Test-Path $f)) { throw "Not found: $f" } }
+if (-not $cfg.ProductKey) { throw 'ProductKey is empty (Setup would stop and ask for one).' }
+
+# --- 1. fresh copy of the stock ISO
+if (Test-Path $work) { Remove-Item $work -Recurse -Force }
+New-Item -ItemType Directory -Force $work, (Split-Path $outIso) | Out-Null
+$img = Mount-DiskImage -ImagePath $iso -PassThru
+try {
+    $dl = ($img | Get-Volume).DriveLetter
+    robocopy "$($dl):\" $work /E /NFL /NDL /NJH /NP /R:1 /W:1 | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "robocopy from the ISO failed: $LASTEXITCODE" }
+} finally { Dismount-DiskImage -ImagePath $iso | Out-Null }
+attrib -r "$work\*" /s /d
+
+# --- 2. our files on top
+robocopy (Join-Path $repo 'media') $work /E /NFL /NDL /NJH /NP | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "robocopy of media failed: $LASTEXITCODE" }
+$scripts = "$work\sources\`$OEM`$\`$`$\Setup\Scripts"
+if ($cfg.OfficeSetupExe) { Copy-Item (Get-RepoPath $cfg.OfficeSetupExe) "$scripts\Office\setup.exe" -Force }
+
+# --- 3. placeholders (each file keeps its encoding)
+function Set-Tokens([string]$path, [hashtable]$values, [string]$remove) {
+    $bytes = [IO.File]::ReadAllBytes($path)
+    $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+    $text = [Text.Encoding]::UTF8.GetString($bytes, [int]$bom * 3, $bytes.Length - [int]$bom * 3)
+    if ($remove) { $text = $text.Replace($remove, '') }
+    foreach ($k in $values.Keys) { $text = $text.Replace("{{$k}}", $values[$k]) }
+    if ($text -match '\{\{[A-Z_]+\}\}') { throw "Unfilled placeholder $($Matches[0]) in $path" }
+    [IO.File]::WriteAllText($path, $text, (New-Object Text.UTF8Encoding($bom)))
+}
+$xml = { param($v) [Security.SecurityElement]::Escape([string]$v) }
+$ps1 = { param($v) ([string]$v).Replace("'", "''") }          # inside '...'
+Set-Tokens "$work\autounattend.xml" @{ PRODUCT_KEY = (& $xml $cfg.ProductKey) }
+Set-Tokens "$scripts\SetTimeZone.ps1" @{ TIME_ZONE = ($cfg.TimeZone -replace '[^A-Za-z0-9 ()+\-.]', '') }
+Set-Tokens "$scripts\CustomScripts.ps1" @{ WIFI_SSID = (& $ps1 $cfg.WifiSsid); WIFI_PASSWORD = (& $ps1 $cfg.WifiPassword) }
+$office = "$scripts\Office\office.xml"
+if ($cfg.OfficeKey) { Set-Tokens $office @{ OFFICE_KEY = (& $xml $cfg.OfficeKey) } }
+else { Set-Tokens $office @{} ' PIDKEY="{{OFFICE_KEY}}"' }
+$null = [xml](Get-Content "$work\autounattend.xml" -Raw)
+$null = [xml](Get-Content $office -Raw)
+
+# --- 4. bootable ISO (BIOS + UEFI)
+& $oscdimg -m -o -u2 "-bootdata:2#p0,e,b$work\boot\etfsboot.com#pEF,e,b$work\efi\microsoft\boot\efisys.bin" $work $outIso
+if ($LASTEXITCODE -ne 0) { throw "oscdimg failed: $LASTEXITCODE (exit 1 often means a VM still has the old ISO attached)" }
+Get-Item $outIso | Select-Object FullName, Length, LastWriteTime

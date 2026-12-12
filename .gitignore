@@ -1,0 +1,9 @@
+# Your own values (product keys, Wi-Fi, PXE password). Never commit.
+settings.local.psd1
+# Generated: ISO copy, finished ISO, PXE files
+build/
+# Microsoft downloads you supply yourself
+iso/
+*.iso
+tools/*.exe
+media/sources/$OEM$/$$/Setup/Scripts/Office/setup.exe
