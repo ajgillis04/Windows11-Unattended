@@ -71,6 +71,7 @@ bcdedit /store $bcd /set '{bootmgr}' timeout 0 | Out-Null
 bcdedit /store $bcd /deletevalue '{bootmgr}' toolsdisplayorder | Out-Null
 bcdedit /store $bcd /set '{default}' description 'Windows 11 network install' | Out-Null
 bcdedit /store $bcd /set '{7619dcc8-fafe-11d9-b411-000476eba25f}' ramdisktftpblocksize 1456 | Out-Null
+Remove-Item "$tftp\boot\bcd.LOG*" -Force -ErrorAction SilentlyContinue   # bcdedit's transaction logs, not needed
 Get-ChildItem $tftp -Recurse -File | ForEach-Object { attrib -r -s -h $_.FullName }
 
 # --- boot.wim: Setup image only, with our shell

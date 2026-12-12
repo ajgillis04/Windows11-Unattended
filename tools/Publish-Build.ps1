@@ -217,7 +217,7 @@ if ($Target -contains 'Pxe' -and $cfg.PublishPxe) {
     foreach ($ua in 'autounattend-pxe.xml', 'autounattend-wipe.xml') { $share[$ua] = Join-Path $pxeOut $ua }
     $n  = Sync-Remote $t 'Tftp'  (Get-LocalFiles "$pxeOut\tftp") $t.Tftp
     $n += Sync-Remote $t 'Share' $share $t.Share
-    if ($n -and -not $WhatIf) {
+    if (-not $WhatIf) {   # every run, so an interrupted copy still ends with the right permissions
         Test-SafePath $t.Tftp; Test-SafePath $t.Share
         # tftp is read by the dnsmasq container; the share only by its Samba user's group
         [void](Invoke-Remote $t "chmod -R a+rX '$($t.Tftp)' && chmod -R u=rwX,g=rX,o= '$($t.Share)'")
