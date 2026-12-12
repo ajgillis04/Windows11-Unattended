@@ -17,6 +17,7 @@ $LogFiles = [ordered]@{
     "ApplicationsInstaller" = "$env:TEMP\ApplicationsInstaller.log"
     "InstallOffice"         = "$env:TEMP\InstallOffice.log"
     "DefaultSettings"       = "$env:TEMP\DefaultSettings.log"
+    "MakerDrivers"          = "$env:TEMP\MakerDrivers.log"
     "WindowsUpdate"         = "$env:TEMP\WindowsUpdate.log"
 }
 $OptionalLogs = @("InstallOffice")   # only there when that app was picked
@@ -46,6 +47,41 @@ if (Test-Path $appsLog) {
         $AppsSection = "------------------------------------`nApplications`n  " + ($last -replace '^\[[^\]]+\]\s*', '') + "`n`n"
     }
 }
+
+# Devices still without a working driver, with the hardware ID to search for.
+# 22 = disabled on purpose and 45 = not plugged in, so those are left out.
+$ProblemText = @{
+    1 = "not set up correctly"; 3 = "driver may be damaged"; 10 = "cannot start"; 12 = "not enough resources"
+    14 = "needs a restart"; 18 = "driver needs reinstalling"; 19 = "registry problem"; 24 = "not all drivers installed"
+    28 = "no driver installed"; 31 = "not working properly"; 32 = "driver disabled"; 37 = "driver failed to start"
+    39 = "driver missing or damaged"; 43 = "stopped after reporting a problem"; 48 = "driver blocked"; 52 = "driver signature not verified"
+}
+$cs = Get-CimInstance Win32_ComputerSystem
+$problems = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
+    Where-Object { $_.ConfigManagerErrorCode -and $_.ConfigManagerErrorCode -notin 22, 45 } | Sort-Object Name)
+$restartOnly = @($problems | Where-Object { $_.ConfigManagerErrorCode -eq 14 })
+$missing     = @($problems | Where-Object { $_.ConfigManagerErrorCode -ne 14 })
+$pcMaker = "$($cs.Manufacturer)".Trim(); $pcModel = "$($cs.Model)".Trim()
+$friendly = "$((Get-CimInstance Win32_ComputerSystemProduct).Version)".Trim()   # Lenovo keeps the real model name here
+if ($pcMaker -match 'Lenovo' -and $friendly) { $pcModel = "$friendly ($pcModel)" }
+$board = Get-CimInstance Win32_BaseBoard
+$DriversSection = "------------------------------------`nDrivers`n  Computer: $pcMaker $pcModel`n" +
+    "  Motherboard: $("$($board.Manufacturer)".Trim()) $("$($board.Product)".Trim())   (search this on home-built PCs)`n"
+if ($missing.Count -eq 0) {
+    $DriversSection += "  Every device has a working driver.`n"
+} else {
+    $DriversSection += "  $($missing.Count) device(s) without a working driver. Search the maker's site or the web for the hardware ID:`n"
+    foreach ($d in $missing) {
+        $name = if ($d.Name) { $d.Name } else { "Unknown device" }
+        $why  = if ($ProblemText.ContainsKey([int]$d.ConfigManagerErrorCode)) { $ProblemText[[int]$d.ConfigManagerErrorCode] } else { "problem code $($d.ConfigManagerErrorCode)" }
+        $hwid = if ($d.HardwareID) { @($d.HardwareID)[0] } else { $d.PNPDeviceID }
+        $DriversSection += "    - ${name}: $why`n        $hwid`n"
+    }
+}
+if ($restartOnly.Count) {
+    $DriversSection += "  $($restartOnly.Count) more device(s) finish installing after the restart: $(($restartOnly | ForEach-Object { $_.Name }) -join ', ')`n"
+}
+$DriversSection += "`n"
 
 foreach ($logName in $LogFiles.Keys) {
     $logFile = $LogFiles[$logName]
@@ -82,13 +118,15 @@ foreach ($logName in $LogFiles.Keys) {
 
 # Final summary
 if ($ErrorCount -eq 0) {
-    $Summary = "Build Completed with 0 errors. A reboot should be performed...`n`n"
+    $Summary = "Build Completed with 0 errors. A reboot should be performed...`n"
 } else {
-    $Summary = "Build Completed with $ErrorCount error(s).`n`n"
+    $Summary = "Build Completed with $ErrorCount error(s).`n"
 }
+if ($missing.Count) { $Summary += "$($missing.Count) device(s) still need a driver; see Drivers below.`n" }
+$Summary += "`n"
 
 # Combine everything
-$FinalMessage = $Header + $Summary + $AppsSection + ($MessageParts -join "`n")
+$FinalMessage = $Header + $Summary + $AppsSection + $DriversSection + ($MessageParts -join "`n")
 
 # Output file
 $OutputFilePath = "$env:TEMP\BuildResults.txt"

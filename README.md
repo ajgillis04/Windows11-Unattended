@@ -15,7 +15,10 @@ Windows Update done.
   optional features, clean Start menu, privacy and Explorer settings.
 - **App checklist**: tick what you want, it installs with winget (winget source only, never the
   Store). Office 2024 through the Office Deployment Tool.
-- Windows Update, then **BuildResults.txt** with the errors of every step.
+- **Drivers**: on Dell, Lenovo and HP PCs the maker's own tool installs the drivers (drivers only,
+  never BIOS) and is removed again; then Windows Update, which also brings drivers.
+- **BuildResults.txt** with the errors of every step and any device still missing a driver,
+  with the hardware ID to search for.
 
 ## Quick start
 1. Get a Windows 11 ISO from <https://www.microsoft.com/software-download/windows11> into `iso\`,

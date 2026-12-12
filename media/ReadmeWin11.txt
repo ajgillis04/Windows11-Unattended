@@ -10,8 +10,10 @@ Full guide, screenshots and source: https://github.com/ajgillis04/Windows11-Unat
 4. OOBE asks for a local account name and password. No Microsoft account.
    OOBE may install updates; "Update later" skips them.
 5. First logon runs CustomScripts.ps1: Wi-Fi, time zone, app removal, Start pins,
-   the application checklist, default settings, Windows Update.
-6. BuildResults.txt opens in Notepad with every step's errors and the apps installed.
+   the application checklist, default settings, drivers from the PC maker
+   (Dell/Lenovo/HP only; the tool is removed afterwards), Windows Update.
+6. BuildResults.txt opens in Notepad with every step's errors, the apps installed,
+   and any device still missing a driver (with its hardware ID).
    Closing Notepad reboots.
 
 Logs: user steps in %TEMP%, SetupIdentity/Specialize in C:\Windows\Temp.

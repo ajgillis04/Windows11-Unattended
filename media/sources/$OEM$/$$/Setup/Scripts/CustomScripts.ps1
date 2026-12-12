@@ -105,6 +105,7 @@ $Scripts = @(
     @{ Path = "C:\Windows\Setup\Scripts\SetStartPins.ps1"; Description = "Applying Start menu pin policy" },
     @{ Path = "C:\Windows\Setup\Scripts\ApplicationsInstaller.ps1"; Description = "Applications Installers" },
     @{ Path = "C:\Windows\Setup\Scripts\DefaultSettings.ps1"; Description = "Applying Default Settings" },
+    @{ Path = "C:\Windows\Setup\Scripts\MakerDrivers.ps1"; Description = "Drivers from the PC maker" },
     @{ Path = "C:\Windows\Setup\Scripts\WindowsUpdate.ps1"; Description = "Windows Update" }
 )
 
