@@ -14,6 +14,9 @@ Full guide, screenshots and source: https://github.com/ajgillis04/Windows11-Unat
    (Dell/Lenovo/HP only; the tool is removed afterwards), Windows Update.
 6. BuildResults.txt opens in Notepad with every step's errors, the apps installed,
    and any device still missing a driver (with its hardware ID).
+   After the restart one more Windows Update pass runs by itself and adds an
+   "After the restart" section to BuildResults.txt (log: C:\Windows\Temp\PostRestartUpdate.log).
+   Automatic BitLocker drive encryption is turned off.
    Closing Notepad reboots.
 
 Logs: user steps in %TEMP%, SetupIdentity/Specialize in C:\Windows\Temp.

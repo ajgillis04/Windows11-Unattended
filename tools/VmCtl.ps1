@@ -1,9 +1,10 @@
-# Test-VM helper: screenshot the VM console and/or send keys, through Hyper-V WMI.
+# Test-VM helper: screenshot the VM console, send keys or click, through Hyper-V WMI.
 param(
     [string]$VMName = 'Win11-Unattend-Test',
     [string]$Text,                 # ASCII text to type
     [string]$TextFile,             # or read the text to type from a file (no quoting problems)
     [int[]]$Key,                   # virtual key codes to press, e.g. 13 = Enter, 9 = Tab, 32 = Space
+    [int[]]$Click,                 # left-click at X,Y (screen pixels), e.g. -Click 819,631
     [switch]$Shot,
     [string]$Out = 'C:\temp\vmtest\screen.png',
     [int]$W = 1024, [int]$H = 768
@@ -17,6 +18,14 @@ if ($Text -or $Key) {
     $kb = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_Keyboard
     if ($Text) { [void](Invoke-CimMethod -InputObject $kb -MethodName TypeText -Arguments @{ asciiText = $Text }) }
     foreach ($k in $Key) { [void](Invoke-CimMethod -InputObject $kb -MethodName TypeKey -Arguments @{ keyCode = [uint32]$k }); Start-Sleep -Milliseconds 300 }
+}
+
+if ($Click) {
+    # For windows the keyboard doesn't reach (a WinForms dialog behind a console, for example)
+    $mouse = Get-CimAssociatedInstance -InputObject $vm -ResultClassName Msvm_SyntheticMouse
+    [void](Invoke-CimMethod -InputObject $mouse -MethodName SetAbsolutePosition -Arguments @{ horizontalPosition = [int]$Click[0]; verticalPosition = [int]$Click[1] })
+    Start-Sleep -Milliseconds 300
+    [void](Invoke-CimMethod -InputObject $mouse -MethodName ClickButton -Arguments @{ buttonIndex = [int]1 })
 }
 
 if ($Shot) {

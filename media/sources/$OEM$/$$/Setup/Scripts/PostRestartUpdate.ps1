@@ -49,7 +49,7 @@ if (-not $online) {
             if ($found.Count -eq 0) { Log-Event "Nothing more to install."; break }
             Log-Event "Found $($found.Count): $(($found | ForEach-Object { $_.Title }) -join '; ')"
             $result = @(Install-WindowsUpdate -MicrosoftUpdate -AcceptAll -IgnoreReboot -ErrorAction Stop)
-            foreach ($r in $result) { Log-Event "  $($r.Result): $($r.Title)" }
+            foreach ($r in ($result | Sort-Object Title -Unique)) { Log-Event "  $($r.Result): $($r.Title)" }   # one line per update, not one per stage
             $installed += $found | ForEach-Object { $_.Title }
             if (Get-WURebootStatus -Silent) { $needsRestart = $true; Log-Event "A restart is needed before the next round; stopping here."; break }
         }

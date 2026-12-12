@@ -85,12 +85,11 @@ if (Test-Path $cdmPath) {
     Write-Warning "ContentDeliveryManager key not found under HKCU. Skipping tweaks."
 }
 
-# Auto-login configuration
-Log-Event "Configuring auto-login..."
-$regPath = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
-Set-ItemProperty -Path $regPath -Name "AutoAdminLogon" -Value "1"
-Set-ItemProperty -Path $regPath -Name "DefaultUserName" -Value $env:USERNAME
-Set-ItemProperty -Path $regPath -Name "DefaultDomainName" -Value $env:COMPUTERNAME
+# No auto-login: it needs the password stored in plain text in the registry. Without one
+# (the old "clear the password" step is off) Windows tried a blank password at every start,
+# showed "The user name or password is incorrect" and a second account tile under the old
+# computer name (tested 2026-12-12). The after-restart update pass runs as SYSTEM, so it
+# doesn't need anyone signed in.
 
 # =====================================================================
 # FIREWALL RULES

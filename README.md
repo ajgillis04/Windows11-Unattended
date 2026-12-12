@@ -19,6 +19,10 @@ Windows Update done.
   never BIOS) and is removed again; then Windows Update, which also brings drivers.
 - **BuildResults.txt** with the errors of every step and any device still missing a driver,
   with the hardware ID to search for.
+- **One more Windows Update pass** by itself after the final restart; its results are added to
+  BuildResults.
+- **No surprise BitLocker**: automatic drive encryption is off (with a local account the
+  recovery key would be saved nowhere).
 
 ## Quick start
 1. Get a Windows 11 ISO from <https://www.microsoft.com/software-download/windows11> into `iso\`,
@@ -27,6 +31,8 @@ Windows Update done.
    `settings.local.psd1` is git-ignored: your keys and passwords never go in the repo.
 3. In an elevated PowerShell: `powershell -ExecutionPolicy Bypass -File tools\Build-Win11Iso.ps1`
 4. Put the ISO on a USB stick (see the wiki) or test it in Hyper-V first.
+5. Later builds: `tools\Publish-Build.ps1` updates the USB stick, a NAS copy and the network
+   install server in one go, copying only what changed.
 
 ## Layout
 | Path | What |
@@ -36,6 +42,7 @@ Windows Update done.
 | `media\ReadmeWin11.txt` | short readme that goes on the stick |
 | `tools\Build-Win11Iso.ps1` | stock ISO + media + settings -> custom ISO |
 | `tools\Build-PxeFiles.ps1` | files for the network install (PXE container in [GillisDockerDepot](https://github.com/ajgillis04/GillisDockerDepot)) |
+| `tools\Publish-Build.ps1` | copies a build to the USB stick, a NAS folder and the PXE server |
 | `tools\VmCtl.ps1`, `tools\vmkeys.ps1` | screenshot / type into a Hyper-V test VM |
 
 Thanks to <https://schneegans.de/windows/unattend-generator/> for the answer-file reference.
