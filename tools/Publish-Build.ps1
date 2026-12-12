@@ -66,7 +66,8 @@ function Get-LocalHashes([hashtable]$files) {
 function Test-SafePath([string]$p) { if ($p -match "['`r`n]") { throw "Path can't contain quotes or line breaks: $p" } }
 
 function Invoke-Remote($t, [string]$command) {
-    $out = & ssh.exe -i (Expand-Home $t.Key) -o BatchMode=yes $t.Ssh $command
+    # -n: don't read stdin (it never closes when this script itself runs over SSH)
+    $out = & ssh.exe -n -i (Expand-Home $t.Key) -o BatchMode=yes -o ConnectTimeout=15 $t.Ssh $command
     if ($LASTEXITCODE -ne 0) { throw "ssh $($t.Ssh) failed ($LASTEXITCODE): $command" }
     $out
 }
