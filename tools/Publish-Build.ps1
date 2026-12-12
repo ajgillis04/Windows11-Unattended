@@ -65,24 +65,29 @@ function Get-LocalHashes([hashtable]$files) {
 
 function Test-SafePath([string]$p) { if ($p -match "['`r`n]") { throw "Path can't contain quotes or line breaks: $p" } }
 
-function Invoke-Remote($t, [string]$command) {
-    # Output goes through a file: capturing ssh.exe's output directly can hang when this
-    # script itself runs over SSH. -n: don't read stdin. $command has no double quotes.
-    $f = [IO.Path]::GetTempFileName()
+# ssh.exe and sftp.exe run with stdout and stderr going to files and a plain WaitForExit:
+# capturing their output directly, or Start-Process -Wait, hung when this script itself
+# ran over SSH (tested 2026-12-12). Returns @{ Code; Out; Err }.
+function Start-Native([string]$exe, [string[]]$arguments, [int]$timeoutMinutes = 240) {
+    $o = [IO.Path]::GetTempFileName(); $e = [IO.Path]::GetTempFileName()
     try {
-        $p = Start-Process ssh.exe -NoNewWindow -Wait -PassThru -RedirectStandardOutput $f -ArgumentList @(
-            '-n', '-i', "`"$(Expand-Home $t.Key)`"", '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', $t.Ssh, "`"$command`"")
-        if ($p.ExitCode -ne 0) { throw "ssh $($t.Ssh) failed ($($p.ExitCode)): $command" }
-        Get-Content -LiteralPath $f
-    } finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+        $p = Start-Process $exe -NoNewWindow -PassThru -RedirectStandardOutput $o -RedirectStandardError $e -ArgumentList $arguments
+        $null = $p.Handle   # keeps the exit code readable after the process ends
+        if (-not $p.WaitForExit($timeoutMinutes * 60000)) { $p.Kill(); throw "$exe timed out after $timeoutMinutes minutes" }
+        @{ Code = $p.ExitCode; Out = @(Get-Content -LiteralPath $o); Err = @(Get-Content -LiteralPath $e) }
+    } finally { Remove-Item -LiteralPath $o, $e -Force -ErrorAction SilentlyContinue }
+}
+function Invoke-Remote($t, [string]$command) {
+    # -n: don't read stdin. $command must not contain double quotes.
+    $r = Start-Native 'ssh.exe' @('-n', '-i', "`"$(Expand-Home $t.Key)`"", '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', $t.Ssh, "`"$command`"") 30
+    if ($r.Code -ne 0) { throw "ssh $($t.Ssh) failed ($($r.Code)): $command $($r.Err -join ' ')" }
+    $r.Out
 }
 function Invoke-Sftp($t, [string]$batchFile) {
-    $f = [IO.Path]::GetTempFileName()
-    try {
-        $p = Start-Process sftp.exe -NoNewWindow -Wait -PassThru -RedirectStandardOutput $f -ArgumentList @(
-            '-q', '-i', "`"$(Expand-Home $t.Key)`"", '-o', 'BatchMode=yes', '-b', "`"$batchFile`"", $t.Ssh)
-        return $p.ExitCode
-    } finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    # "remote mkdir ...: Failure" for folders that already exist is expected (the batch uses -mkdir)
+    $r = Start-Native 'sftp.exe' @('-q', '-i', "`"$(Expand-Home $t.Key)`"", '-o', 'BatchMode=yes', '-b', "`"$batchFile`"", $t.Ssh)
+    $r.Err | Where-Object { $_ -and $_ -notmatch 'remote mkdir .*: Failure' } | ForEach-Object { Say "    sftp: $_" Yellow }
+    return $r.Code
 }
 function Get-RemoteHashes($t, [string]$dir, [string[]]$exclude = @()) {
     Test-SafePath $dir
