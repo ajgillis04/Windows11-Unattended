@@ -125,11 +125,25 @@ if ($ErrorCount -eq 0) {
 if ($missing.Count) { $Summary += "$($missing.Count) device(s) still need a driver; see Drivers below.`n" }
 $Summary += "`n"
 
-# Combine everything
-$FinalMessage = $Header + $Summary + $AppsSection + $DriversSection + ($MessageParts -join "`n")
-
-# Output file
+# One more Windows Update pass after the restart (PostRestartUpdate.ps1, runs once as SYSTEM)
 $OutputFilePath = "$env:TEMP\BuildResults.txt"
+$AfterNote = ""
+try {
+    $post   = Join-Path $PSScriptRoot "PostRestartUpdate.ps1"
+    $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$post`" -BuildResults `"$OutputFilePath`""
+    $trigger = New-ScheduledTaskTrigger -AtStartup
+    $trigger.Delay = "PT2M"
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 3)
+    $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskName "Win11Build-PostRestartUpdate" -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+    $AfterNote = "After the restart, one more Windows Update pass runs by itself; its results are added to the end of this file.`n`n"
+} catch {
+    $AfterNote = "WARNING: the after-restart update pass could not be scheduled: $($_.Exception.Message)`n`n"
+}
+
+# Combine everything
+$FinalMessage = $Header + $Summary + $AfterNote + $AppsSection + $DriversSection + ($MessageParts -join "`n")
+
 $FinalMessage | Out-File -FilePath $OutputFilePath -Encoding UTF8 -Force
 
 

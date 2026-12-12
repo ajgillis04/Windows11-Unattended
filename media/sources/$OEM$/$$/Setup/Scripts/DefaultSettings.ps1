@@ -276,6 +276,35 @@ try {
 }
 
 # =====================================================================
+# DECRYPT THE DRIVE IF WINDOWS ENCRYPTED IT ANYWAY
+# =====================================================================
+# Specialize.ps1 stops automatic encryption; this catches a PC that was
+# encrypted before that (or by firmware policy). Decrypting runs in the
+# background and the PC can be used meanwhile.
+if (-not (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue)) {
+    # Home edition: no BitLocker cmdlets, but manage-bde is there (English output)
+    $st = (manage-bde.exe -status $env:SystemDrive) -join "`n"
+    if ($st -match 'Fully Decrypted' -or $st -notmatch 'Conversion Status') {
+        Log-Event "Drive is not encrypted (BitLocker off)."
+    } else {
+        Log-Event "Drive is encrypted; turning BitLocker off with manage-bde (decrypts in the background)..."
+        manage-bde.exe -off $env:SystemDrive | Out-Null
+        Log-Event "manage-bde -off exit code $LASTEXITCODE."
+    }
+} else { try {
+    $bl = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop
+    if ($bl.VolumeStatus -eq 'FullyDecrypted') {
+        Log-Event "Drive is not encrypted (BitLocker off)."
+    } else {
+        Log-Event "Drive is $($bl.VolumeStatus) by BitLocker; turning it off (decrypts in the background)..."
+        Disable-BitLocker -MountPoint $env:SystemDrive -ErrorAction Stop | Out-Null
+        Log-Event "BitLocker turned off; decryption started."
+    }
+} catch {
+    Log-Event "WARNING: could not check or turn off BitLocker: $($_.Exception.Message)"
+} }
+
+# =====================================================================
 # FINAL PASSWORD CLEAR
 # =====================================================================
 #Log-Event "Clearing password for $env:USERNAME..."

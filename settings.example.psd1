@@ -11,7 +11,7 @@
     # Put your own key here if you have one.
     ProductKey     = 'VK7JG-NPHTM-C97JM-9MPGT-3V66T'
     OfficeKey      = ''                                      # Office 2024 volume key; empty = office.xml gets no key
-    OfficeSetupExe = ''                                      # optional offline Office Deployment Tool setup.exe
+    OfficeSetupExe = ''                                      # optional: Office Deployment Tool setup.exe used only if the build can't download the current one
     TimeZone       = 'Eastern Standard Time'                 # see: tzutil /l
     WifiSsid       = ''                                      # empty = no Wi-Fi profile is added
     WifiPassword   = ''
@@ -21,4 +21,20 @@
     PxeShare       = 'win11'
     PxeUser        = 'pxe'
     PxePassword    = ''                                      # letters and digits only, 16 or more
+
+    # Publish-Build.ps1: where each new build is copied (leave out the ones you don't use).
+    # The SSH targets use a key with no passphrase; the account needs write access to the folders.
+    PublishUsbLabel = 'WIN11'                                # volume label of the stick's FAT32 partition
+    PublishNas = @{
+        Ssh       = 'admin@nas.example'
+        Key       = '~\.ssh\id_ed25519'
+        IsoFolder = '/share/Software/Windows 11'             # the ISO goes here
+        Extracted = '/share/Software/Windows 11/Extracted'   # the unpacked build goes here
+    }
+    PublishPxe = @{
+        Ssh   = 'pi@192.168.1.10'
+        Key   = '~\.ssh\id_ed25519'
+        Tftp  = '/srv/pxe/tftp'                              # the PXE container's tftp folder
+        Share = '/srv/pxe/win11'                             # the folder behind the PxeShare SMB share
+    }
 }

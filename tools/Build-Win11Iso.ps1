@@ -39,7 +39,25 @@ attrib -r "$work\*" /s /d
 robocopy (Join-Path $repo 'media') $work /E /NFL /NDL /NJH /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy of media failed: $LASTEXITCODE" }
 $scripts = "$work\sources\`$OEM`$\`$`$\Setup\Scripts"
-if ($cfg.OfficeSetupExe) { Copy-Item (Get-RepoPath $cfg.OfficeSetupExe) "$scripts\Office\setup.exe" -Force }
+# Office Deployment Tool for the media: the current one from Microsoft, so the offline
+# fallback is never stale (InstallOffice.ps1 also downloads the newest at install time).
+# OfficeSetupExe is used only when the download doesn't work.
+$odt = "$scripts\Office\setup.exe"
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -Uri "https://officecdn.microsoft.com/pr/wsus/setup.exe" -OutFile $odt -UseBasicParsing
+    $sig = Get-AuthenticodeSignature $odt
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "signature is $($sig.Status)" }
+    Write-Host "Office Deployment Tool $((Get-Item $odt).VersionInfo.FileVersion) downloaded."
+} catch {
+    Remove-Item $odt -Force -ErrorAction SilentlyContinue
+    if ($cfg.OfficeSetupExe) {
+        Copy-Item (Get-RepoPath $cfg.OfficeSetupExe) $odt -Force
+        Write-Warning "Office Deployment Tool download failed ($($_.Exception.Message)); used $($cfg.OfficeSetupExe)."
+    } else {
+        Write-Warning "Office Deployment Tool download failed ($($_.Exception.Message)); the media has none, so Office needs internet at install time."
+    }
+}
 
 # --- 3. placeholders (each file keeps its encoding)
 function Set-Tokens([string]$path, [hashtable]$values, [string]$remove) {

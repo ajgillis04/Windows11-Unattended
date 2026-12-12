@@ -107,6 +107,15 @@ reg.exe add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v HideFirstRunExperience /t
 reg.exe add "HKLM\SOFTWARE\Policies\Microsoft\Windows\System" /v DisableAccountSuggestions /t REG_DWORD /d 1 /f
 
 # =====================================================================
+# NO AUTOMATIC DRIVE ENCRYPTION (BitLocker device encryption)
+# =====================================================================
+# Windows 11 encrypts the drive by itself during OOBE on most PCs. With a
+# local account the recovery key is saved nowhere, so a motherboard swap
+# or BIOS update can lock the owner out. This must be set before OOBE.
+Log-Event "Turning off automatic device encryption..."
+reg.exe add "HKLM\SYSTEM\CurrentControlSet\Control\BitLocker" /v PreventDeviceEncryption /t REG_DWORD /d 1 /f
+
+# =====================================================================
 # DONE
 # =====================================================================
 Log-Event "Specialize.ps1 completed."
