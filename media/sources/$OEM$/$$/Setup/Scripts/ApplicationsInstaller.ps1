@@ -400,10 +400,11 @@ function Install-Chipset {
     if (-not (Test-Path $exe)) { throw "$exe is not on the media" }
     $sig = Get-AuthenticodeSignature $exe
     if ($sig.Status -ne 'Valid') { throw "$exe signature is $($sig.Status)" }
-    # Intel: -s silent, -norestart. AMD: /S silent (it never restarts by itself).
-    $a = if ($Maker -eq 'Intel') { '-s', '-norestart' } else { '/S' }
+    # Intel (readme of SetupChipset 10.1.x): /exenoui /qn /norestart; -s is not accepted ("invalid command").
+    # AMD: /S silent (it never restarts by itself).
+    $a = if ($Maker -eq 'Intel') { '/exenoui', '/qn', '/norestart', '/exenoupdates', '/exelog', "`"$env:TEMP\IntelChipset.log`"" } else { '/S' }
     $p = Start-Process $exe -ArgumentList $a -Wait -PassThru
-    if ($p.ExitCode -notin 0, 3010, 1641) { throw "$Maker chipset installer exited with $($p.ExitCode)" }
+    if ($p.ExitCode -notin 0, 3010, 1641) { throw "$Maker chipset installer exited with $($p.ExitCode)$(if ($Maker -eq 'Intel') { " (log: $env:TEMP\IntelChipset.log)" })" }
 }
 
 # winget's Logi Options+ failed with installer exit 1008 on a real PC (2026-12-28):
