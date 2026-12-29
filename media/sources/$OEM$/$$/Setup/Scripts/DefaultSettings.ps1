@@ -138,6 +138,9 @@ powercfg.exe /hibernate off
 powercfg -change -monitor-timeout-ac 15
 powercfg -change -standby-timeout-ac 30
 powercfg -change -disk-timeout-ac 25
+# on battery (Specialize.ps1 set every timeout to never for the setup screens)
+powercfg -change -monitor-timeout-dc 5
+powercfg -change -standby-timeout-dc 15
 
 # =====================================================================
 # CREATE C:\TEMP

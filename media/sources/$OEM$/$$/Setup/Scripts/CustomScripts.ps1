@@ -30,10 +30,17 @@ public class WinAPI {
 
 # Keep the PC awake for the whole build (this one process runs every step, through
 # "Build complete" and the restart). The screen may still turn off. Nothing to undo:
-# it ends with this process, and the sleep settings are never changed.
+# it ends with this process. (Specialize.ps1 turned sleep off for the setup screens;
+# DefaultSettings.ps1 puts the normal timeouts back.)
 # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
 [void][WinAPI]::SetThreadExecutionState([uint32]2147483649)
 Log-Event "Sleep held off until the build finishes."
+
+# Live build log: Specialize.ps1 registers the task; this makes it if that failed
+$saveLog = "C:\Windows\Setup\Scripts\Save-BuildLog.ps1"
+if ((Test-Path $saveLog) -and -not (Get-ScheduledTask -TaskName 'Win11Build-LiveLog' -ErrorAction SilentlyContinue)) {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $saveLog -Install 2>&1 | ForEach-Object { Log-Event "  $_" }
+}
 
 # Taskbar alignment (left)
 Log-Event "Setting taskbar alignment to left..."

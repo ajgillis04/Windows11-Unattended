@@ -116,6 +116,27 @@ Log-Event "Turning off automatic device encryption..."
 reg.exe add "HKLM\SYSTEM\CurrentControlSet\Control\BitLocker" /v PreventDeviceEncryption /t REG_DWORD /d 1 /f
 
 # =====================================================================
+# STAY AWAKE THROUGH THE SETUP SCREENS
+# =====================================================================
+# Nobody is watching once the questions are answered. Without this the PC can sleep
+# or blank the screen during OOBE (a build was found on a black screen 2026-12-29).
+# DefaultSettings.ps1 sets the normal timeouts at first logon, and CustomScripts.ps1
+# keeps the PC awake from there until the build is done.
+Log-Event "No sleep or screen-off until first logon..."
+foreach ($t in 'standby-timeout-ac', 'standby-timeout-dc', 'monitor-timeout-ac', 'monitor-timeout-dc', 'hibernate-timeout-ac', 'hibernate-timeout-dc') {
+    powercfg.exe /change $t 0
+}
+
+# =====================================================================
+# LIVE BUILD LOG (copied to the build-log share every 5 minutes)
+# =====================================================================
+$saveLog = "C:\Windows\Setup\Scripts\Save-BuildLog.ps1"
+if (Test-Path $saveLog) {
+    Log-Event "Starting the live build log..."
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $saveLog -Install 2>&1 | ForEach-Object { Log-Event "  $_" }
+}
+
+# =====================================================================
 # DONE
 # =====================================================================
 Log-Event "Specialize.ps1 completed."
