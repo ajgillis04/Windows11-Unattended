@@ -20,12 +20,27 @@
     # public keys, accepted only from these networks (plus the PC's own subnet). Empty = item hidden.
     SupportSshKeys     = @()                                 # e.g. @('ssh-ed25519 AAAA... helper-laptop')
     SupportSshNetworks = ''                                  # e.g. '192.168.1.0/24,10.0.0.0/24'
+                                                             # (also used for the "Remote Desktop + shadow" item)
+
+    # Build log: at "Build complete" (and after the post-restart update pass) the build saves
+    # BuildResults, every log and a hardware/software inventory (it includes product keys)
+    # to <BuildLogShare>\<PCNAME>-<date>. Use an account that can only write there.
+    # Empty share = kept on the PC (C:\Windows\Setup\BuildLog) and the USB stick's BuildLogs folder.
+    BuildLogShare    = ''                                    # e.g. '\\192.168.1.10\Software\BuildLogs'
+    BuildLogUser     = ''                                    # e.g. 'buildlogs' (the server name is added)
+    BuildLogPassword = ''
+
+    # "Intel chipset drivers" / "AMD chipset drivers" checklist items, ticked by themselves on a
+    # matching CPU. Neither is in winget: download the installers once and point to them here.
+    IntelChipsetExe = ''                                     # e.g. 'drivers\SetupChipset.exe' (intel.com, Chipset INF Utility)
+    AmdChipsetExe   = ''                                     # e.g. 'drivers\amd_chipset_software.exe' (amd.com, Chipset Drivers)
 
     # Build-PxeFiles.ps1 (network install, optional)
     PxeServer      = '192.168.1.10'                          # the machine running the PXE container + SMB share
     PxeShare       = 'win11'
     PxeUser        = 'pxe'
     PxePassword    = ''                                      # letters and digits only, 16 or more
+    PxeEdition     = 'Windows 11 Pro'                        # image name to install (skips Setup's edition page)
 
     # Publish-Build.ps1: where each new build is copied (leave out the ones you don't use).
     # The SSH targets use a key with no passphrase; the account needs write access to the folders.

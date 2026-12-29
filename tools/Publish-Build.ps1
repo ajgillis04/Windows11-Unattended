@@ -150,11 +150,11 @@ if ($Target -contains 'Usb' -and $cfg.PublishUsbLabel) {
         $stamp = "$usb\sources\install.wim.md5"
         $split = -not ((Test-Path $stamp) -and (Get-Content $stamp -Raw).Trim() -eq $wimHash -and (Test-Path "$usb\sources\install.swm"))
         if ($WhatIf) {
-            robocopy $work $usb /MIR /L /XF install.wim install*.swm install.wim.md5 /XD "System Volume Information" /NDL /NJH /NJS /NP | Where-Object { $_.Trim() } | Select-Object -First 15 | ForEach-Object { Say "    $($_.Trim())" }
+            robocopy $work $usb /MIR /L /XF install.wim install*.swm install.wim.md5 /XD "System Volume Information" BuildLogs /NDL /NJH /NJS /NP | Where-Object { $_.Trim() } | Select-Object -First 15 | ForEach-Object { Say "    $($_.Trim())" }
             Say "  install.wim split: $(if ($split) { 'needed' } else { 'not needed, unchanged' })"
         } else {
             attrib -r "$usb*" /s /d 2>$null | Out-Null
-            robocopy $work $usb /MIR /XF install.wim install*.swm install.wim.md5 /XD "System Volume Information" /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+            robocopy $work $usb /MIR /XF install.wim install*.swm install.wim.md5 /XD "System Volume Information" BuildLogs /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
             if ($LASTEXITCODE -ge 8) { throw "robocopy to $usb failed: $LASTEXITCODE" }
             if ($split) {
                 Say "  Splitting install.wim for FAT32 (about 10 minutes)..."

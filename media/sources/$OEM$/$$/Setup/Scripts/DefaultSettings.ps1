@@ -102,6 +102,18 @@ try {
     Log-Event "Failed to enable RDP firewall rules: $($_.Exception.Message)"
 }
 
+# Windows makes every new network Public. The network the PC is built on is
+# a home network, so make it Private (file sharing, discovery, printers work).
+Log-Event "Setting connected networks to Private..."
+try {
+    Get-NetConnectionProfile -ErrorAction Stop | Where-Object NetworkCategory -eq 'Public' | ForEach-Object {
+        Set-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -NetworkCategory Private -ErrorAction Stop
+        Log-Event "  $($_.Name) ($($_.InterfaceAlias)) is now Private."
+    }
+} catch {
+    Log-Event "WARNING: could not set the network to Private: $($_.Exception.Message)"
+}
+
 Log-Event "Enabling Network Discovery firewall rules..."
 try {
     Enable-NetFirewallRule -DisplayGroup "Network Discovery" -ErrorAction Stop
@@ -156,7 +168,8 @@ if (Test-Path $terminalPath) {
 
     foreach ($profile in $json.profiles.list) {
         if ($profile.name -match "PowerShell|Command Prompt") {
-            $profile.elevate = $true
+            # most profiles have no "elevate" yet, and setting a missing property throws
+            $profile | Add-Member -NotePropertyName elevate -NotePropertyValue $true -Force
         }
     }
 

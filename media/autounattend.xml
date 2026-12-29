@@ -70,8 +70,14 @@
             <Path>powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Windows\Setup\Scripts\SetupIdentity.ps1"</Path>
           </RunSynchronousCommand>
 
+          <!-- App checklist right after the name, so nothing else needs a person later -->
           <RunSynchronousCommand wcm:action="add">
             <Order>2</Order>
+            <Path>powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Windows\Setup\Scripts\ApplicationsInstaller.ps1" -SelectOnly</Path>
+          </RunSynchronousCommand>
+
+          <RunSynchronousCommand wcm:action="add">
+            <Order>3</Order>
             <Path>powershell.exe -NoProfile -Command "Get-Content -LiteralPath 'C:\Windows\Setup\Scripts\Specialize.ps1' -Raw | Invoke-Expression;"</Path>
           </RunSynchronousCommand>
  

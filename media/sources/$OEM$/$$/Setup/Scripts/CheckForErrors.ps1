@@ -8,6 +8,7 @@
 $SystemTemp = "$env:WINDIR\Temp"
 $LogFiles = [ordered]@{
     "SetupIdentity"         = "$SystemTemp\SetupIdentity.log"
+    "ApplicationsSelect"    = "$SystemTemp\ApplicationsSelect.log"
     "Specialize"            = "$SystemTemp\Specialize.log"
     "CustomScripts"         = "$env:TEMP\CustomScripts.log"
     "SetTimeZone"           = "$env:TEMP\SetTimeZone.log"
@@ -20,7 +21,7 @@ $LogFiles = [ordered]@{
     "MakerDrivers"          = "$env:TEMP\MakerDrivers.log"
     "WindowsUpdate"         = "$env:TEMP\WindowsUpdate.log"
 }
-$OptionalLogs = @("InstallOffice")   # only there when that app was picked
+$OptionalLogs = @("InstallOffice", "ApplicationsSelect")   # only there when that app was picked / on older media
 
 $ErrorCount = 0
 $MessageParts = @()
@@ -145,6 +146,31 @@ try {
 $FinalMessage = $Header + $Summary + $AfterNote + $AppsSection + $DriversSection + ($MessageParts -join "`n")
 
 $FinalMessage | Out-File -FilePath $OutputFilePath -Encoding UTF8 -Force
+
+# =====================================================================
+# Build log + hardware/software inventory, saved locally and to the
+# build-log share (or the USB stick) by Save-BuildLog.ps1
+# =====================================================================
+$SaveLog = Join-Path $PSScriptRoot "Save-BuildLog.ps1"
+if (Test-Path $SaveLog) {
+    try {
+        $invRoot = "$env:TEMP\BuildInventory"
+        $inv = Join-Path $PSScriptRoot "Get-PcInventory.ps1"
+        if (Test-Path $inv) {
+            Write-Host "Taking the hardware and software inventory..." -ForegroundColor Cyan
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $inv -OutputPath $invRoot *> "$env:TEMP\Get-PcInventory.log"
+        }
+        $logs = @($OutputFilePath, "$env:TEMP\Get-PcInventory.log") + @($LogFiles.Values) + @(Get-ChildItem $env:TEMP -Filter 'Enable-Support*.log' -ErrorAction SilentlyContinue | ForEach-Object FullName)
+        $invDir = Get-ChildItem $invRoot -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($invDir) { $logs += $invDir.FullName }
+        # the share password is only needed again by the after-restart pass; blank it now if that isn't coming
+        $scrub = $AfterNote -like 'WARNING*'
+        $where = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $SaveLog -Path ($logs -join ',') -Scrub:$scrub | Select-Object -Last 1
+        if ($where) { Add-Content -Path $OutputFilePath -Value "`r`nBuild log and inventory saved to: $where" -Encoding UTF8 }
+    } catch {
+        Add-Content -Path $OutputFilePath -Value "`r`nWARNING: the build log could not be saved: $($_.Exception.Message)" -Encoding UTF8
+    }
+}
 
 
 # =====================================================================

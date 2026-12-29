@@ -77,6 +77,23 @@ Set-Tokens "$scripts\CustomScripts.ps1" @{ WIFI_SSID = (& $ps1 $cfg.WifiSsid); W
 Set-Tokens "$scripts\ApplicationsInstaller.ps1" @{                # remote help: no keys = item hidden
     SUPPORT_SSH_KEYS     = (& $ps1 ((@($cfg.SupportSshKeys) | Where-Object { $_ }) -join ';'))
     SUPPORT_SSH_NETWORKS = (& $ps1 ($cfg.SupportSshNetworks -replace '[^0-9./,:a-fA-F]', '')) }
+Set-Tokens "$scripts\Save-BuildLog.ps1" @{                       # build log share: empty = local + USB only
+    BUILDLOG_SHARE     = (& $ps1 $cfg.BuildLogShare)
+    BUILDLOG_USER      = (& $ps1 $cfg.BuildLogUser)
+    BUILDLOG_PASSWORD  = (& $ps1 $cfg.BuildLogPassword)
+    BUILDLOG_USB_LABEL = (& $ps1 $cfg.PublishUsbLabel) }
+# Chipset installers for the "Intel/AMD chipset drivers" checklist items (not in winget)
+foreach ($c in @(@{ Key = 'IntelChipsetExe'; Dest = 'Drivers\Intel\SetupChipset.exe' }, @{ Key = 'AmdChipsetExe'; Dest = 'Drivers\AMD\AMD_Chipset_Software.exe' })) {
+    if (-not $cfg[$c.Key]) { continue }
+    $src = Get-RepoPath $cfg[$c.Key]
+    if (-not (Test-Path $src)) { Write-Warning "$($c.Key) not found: $src (item left off the checklist)"; continue }
+    $sig = Get-AuthenticodeSignature $src
+    if ($sig.Status -ne 'Valid') { Write-Warning "$($c.Key) signature is $($sig.Status): $src (item left off the checklist)"; continue }
+    $dst = Join-Path $scripts $c.Dest
+    New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+    Copy-Item $src $dst -Force
+    Write-Host "$($c.Key): $((Get-Item $dst).VersionInfo.FileVersion) added."
+}
 $office = "$scripts\Office\office.xml"
 if ($cfg.OfficeKey) { Set-Tokens $office @{ OFFICE_KEY = (& $xml $cfg.OfficeKey) } }
 else { Set-Tokens $office @{} ' PIDKEY="{{OFFICE_KEY}}"' }

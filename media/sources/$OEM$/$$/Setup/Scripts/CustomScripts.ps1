@@ -21,10 +21,19 @@ Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 public class WinAPI {
-    [DllImport("user32.dll")] 
+    [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("kernel32.dll")]
+    public static extern uint SetThreadExecutionState(uint esFlags);
 }
 "@
+
+# Keep the PC awake for the whole build (this one process runs every step, through
+# "Build complete" and the restart). The screen may still turn off. Nothing to undo:
+# it ends with this process, and the sleep settings are never changed.
+# ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+[void][WinAPI]::SetThreadExecutionState([uint32]2147483649)
+Log-Event "Sleep held off until the build finishes."
 
 # Taskbar alignment (left)
 Log-Event "Setting taskbar alignment to left..."

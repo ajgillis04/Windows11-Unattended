@@ -85,5 +85,12 @@ if ($BuildResults -and (Test-Path $BuildResults)) {
     Add-Content -Path $BuildResults -Value $section -Encoding UTF8
 }
 
+# Updated BuildResults to the build-log share too; last use of the share password
+$saveLog = Join-Path $PSScriptRoot "Save-BuildLog.ps1"
+if (Test-Path $saveLog) {
+    try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $saveLog -Path "$BuildResults,$LogFileName" -Scrub | ForEach-Object { Log-Event "  $_" } }
+    catch { Log-Event "WARNING: build log not saved: $($_.Exception.Message)" }
+}
+
 Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
 Log-Event "Done; startup task removed."

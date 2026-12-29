@@ -7,3 +7,6 @@ iso/
 *.iso
 tools/*.exe
 media/sources/$OEM$/$$/Setup/Scripts/Office/setup.exe
+# Chipset installers you download yourself (IntelChipsetExe / AmdChipsetExe)
+drivers/
+media/sources/$OEM$/$$/Setup/Scripts/Drivers/

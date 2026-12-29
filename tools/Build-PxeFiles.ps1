@@ -150,8 +150,28 @@ Remove-Item $mount -Force
 # found under sources\ anyway.
 $xml = Get-Content -LiteralPath "$Build\autounattend.xml" -Raw
 $xml = [regex]::Replace($xml, '\s*<UseConfigurationSet>[^<]*</UseConfigurationSet>', '')
-$null = [xml]$xml
-Set-Content -LiteralPath "$Out\autounattend-pxe.xml" -Value $xml -Encoding UTF8   # disk page
+# Setup run from a share also ignores the product key when choosing the edition and shows the
+# edition page, so name the image to install (PxeEdition, default Windows 11 Pro).
+$edition = $(if ($cfg.PxeEdition) { $cfg.PxeEdition } else { 'Windows 11 Pro' })
+$imageFile = @("$Build\sources\install.wim", "$Build\sources\install.esd") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $imageFile) { throw "No install.wim or install.esd in $Build\sources" }
+$names = @(Get-WindowsImage -ImagePath $imageFile | ForEach-Object ImageName)
+if ($names -notcontains $edition) { throw "Edition '$edition' is not in $imageFile (has: $($names -join ', '))" }
+$installFrom = @"
+    <ImageInstall>
+      <OSImage>
+        <InstallFrom>
+          <MetaData wcm:action="add"><Key>/IMAGE/NAME</Key><Value>$([Security.SecurityElement]::Escape($edition))</Value></MetaData>
+        </InstallFrom>
+      </OSImage>
+    </ImageInstall>
+
+"@
+$marker = '<!-- No DiskConfiguration on purpose'
+if ($xml.IndexOf($marker) -lt 0) { throw 'marker comment not found in autounattend.xml' }
+$pxeXml = $xml.Replace($marker, $installFrom + '    ' + $marker)
+$null = [xml]$pxeXml
+Set-Content -LiteralPath "$Out\autounattend-pxe.xml" -Value $pxeXml -Encoding UTF8   # disk page
 # autounattend-wipe.xml: the same + DiskConfiguration/InstallTo for disk 0
 $disk = @'
     <DiskConfiguration>
@@ -172,13 +192,15 @@ $disk = @'
     </DiskConfiguration>
     <ImageInstall>
       <OSImage>
+        <InstallFrom>
+          <MetaData wcm:action="add"><Key>/IMAGE/NAME</Key><Value>__EDITION__</Value></MetaData>
+        </InstallFrom>
         <InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo>
       </OSImage>
     </ImageInstall>
 
 '@
-$marker = '<!-- No DiskConfiguration on purpose'
-if ($xml.IndexOf($marker) -lt 0) { throw 'marker comment not found in autounattend.xml' }
+$disk = $disk.Replace('__EDITION__', [Security.SecurityElement]::Escape($edition))
 $xml = $xml.Replace($marker, $disk + '    <!-- PXE copy, used ONLY when the PC has one disk with no partitions. Original note:' + $marker.Substring(4))
 $null = [xml]$xml   # must still parse
 Set-Content -LiteralPath "$Out\autounattend-wipe.xml" -Value $xml -Encoding UTF8

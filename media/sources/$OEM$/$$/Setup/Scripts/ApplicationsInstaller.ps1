@@ -13,12 +13,22 @@
 # silently skipped.
 # =====================================================================
 
+#   -SelectOnly: used during Setup (specialize, right after the PC name). Shows the
+#   checklist, saves the picks to SelectedApps.txt next to this script (and asks for
+#   the Remote Desktop password if that item is picked), then exits. At first logon
+#   the installer uses that file instead of showing the checklist again.
+# =====================================================================
+
 [CmdletBinding()]
 param(
-    [string[]]$AppIds
+    [string[]]$AppIds,
+    [switch]$SelectOnly
 )
 
-$LogFileName = "$env:TEMP\ApplicationsInstaller.log"
+$SelectionFile = Join-Path $PSScriptRoot "SelectedApps.txt"
+$RdpSecretName = 'L$Win11BuildRdp'     # LSA secret that holds the up-front RDP password until first logon
+
+$LogFileName = if ($SelectOnly) { "$env:TEMP\ApplicationsSelect.log" } else { "$env:TEMP\ApplicationsInstaller.log" }
 Remove-Item -Path $LogFileName -Force -ErrorAction SilentlyContinue
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -45,6 +55,108 @@ function Enable-RemoteHelp {
         '-PublicKey', "`"$SupportSshKeys`"", '-AllowFrom', "`"$SupportSshNetworks`"")
     Get-Content $out, "$out.err" -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | ForEach-Object { Log-Event "  $_" }
     if ($p.ExitCode -ne 0) { throw "Enable-SupportSsh.ps1 exit code $($p.ExitCode) (see $out)" }
+}
+
+# ---------------------------------------------------------------------
+# REMOTE DESKTOP: password asked up front (or at first logon), kept in an
+# LSA secret until Enable-SupportRdp.ps1 sets it on the account and turns on
+# automatic sign-in. Never written to a file or the log.
+# ---------------------------------------------------------------------
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class BuildLsa {
+    [StructLayout(LayoutKind.Sequential)]
+    struct LSA_UNICODE_STRING { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct LSA_OBJECT_ATTRIBUTES { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
+    [DllImport("advapi32.dll")] static extern uint LsaOpenPolicy(IntPtr SystemName, ref LSA_OBJECT_ATTRIBUTES ObjectAttributes, uint DesiredAccess, out IntPtr PolicyHandle);
+    [DllImport("advapi32.dll")] static extern uint LsaStorePrivateData(IntPtr PolicyHandle, ref LSA_UNICODE_STRING KeyName, ref LSA_UNICODE_STRING PrivateData);
+    [DllImport("advapi32.dll")] static extern uint LsaRetrievePrivateData(IntPtr PolicyHandle, ref LSA_UNICODE_STRING KeyName, out IntPtr PrivateData);
+    [DllImport("advapi32.dll")] static extern uint LsaClose(IntPtr PolicyHandle);
+    [DllImport("advapi32.dll")] static extern uint LsaFreeMemory(IntPtr Buffer);
+    [DllImport("advapi32.dll")] static extern int LsaNtStatusToWinError(uint Status);
+    static LSA_UNICODE_STRING Str(string s) {
+        var u = new LSA_UNICODE_STRING(); u.Buffer = Marshal.StringToHGlobalUni(s);
+        u.Length = (ushort)(s.Length * 2); u.MaximumLength = (ushort)(s.Length * 2 + 2); return u;
+    }
+    static IntPtr Open(uint access) {
+        var attr = new LSA_OBJECT_ATTRIBUTES(); attr.Length = Marshal.SizeOf(attr);
+        IntPtr h; uint st = LsaOpenPolicy(IntPtr.Zero, ref attr, access, out h);
+        if (st != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(st));
+        return h;
+    }
+    public static void Store(string name, string value) {
+        IntPtr h = Open(0x20); var key = Str(name); var data = Str(value);
+        try { uint st = LsaStorePrivateData(h, ref key, ref data); if (st != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(st)); }
+        finally { Marshal.FreeHGlobal(key.Buffer); Marshal.ZeroFreeGlobalAllocUnicode(data.Buffer); LsaClose(h); }
+    }
+    public static bool Exists(string name) {
+        IntPtr h = Open(0x4); var key = Str(name);
+        try { IntPtr p; uint st = LsaRetrievePrivateData(h, ref key, out p); if (st == 0) { LsaFreeMemory(p); return true; } return false; }
+        finally { Marshal.FreeHGlobal(key.Buffer); LsaClose(h); }
+    }
+}
+'@
+
+function Test-RdpEdition { (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').EditionID -notmatch 'Core' }
+
+# Two hidden boxes; returns $true once a matching, non-empty password is stored.
+function Read-RdpPassword {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    while ($true) {
+        $form = New-Object System.Windows.Forms.Form
+        $form.Text = "Remote Desktop password"
+        $form.Size = New-Object System.Drawing.Size(460, 270)
+        $form.StartPosition = "CenterScreen"; $form.TopMost = $true
+        $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false; $form.MinimizeBox = $false
+        $form.Add_Shown({ $form.Activate() })
+        $info = New-Object System.Windows.Forms.Label
+        $info.Text = "Remote Desktop needs a password on the account. It becomes the account's password, " +
+                     "and the PC signs in by itself, so nobody has to type it. Leave the password blank " +
+                     "on Windows' account page later."
+        $info.Location = New-Object System.Drawing.Point(12, 10); $info.Size = New-Object System.Drawing.Size(420, 60)
+        $form.Controls.Add($info)
+        $boxes = foreach ($i in 0, 1) {
+            $l = New-Object System.Windows.Forms.Label
+            $l.Text = @("Password:", "Same again:")[$i]; $l.Location = New-Object System.Drawing.Point(12, (82 + $i * 34)); $l.AutoSize = $true
+            $form.Controls.Add($l)
+            $t = New-Object System.Windows.Forms.TextBox
+            $t.UseSystemPasswordChar = $true; $t.Location = New-Object System.Drawing.Point(110, (79 + $i * 34)); $t.Width = 320
+            $form.Controls.Add($t); $t
+        }
+        $ok = New-Object System.Windows.Forms.Button
+        $ok.Text = "OK"; $ok.DialogResult = 'OK'; $ok.Location = New-Object System.Drawing.Point(264, 180)
+        $form.Controls.Add($ok); $form.AcceptButton = $ok
+        $skip = New-Object System.Windows.Forms.Button
+        $skip.Text = "No RDP"; $skip.DialogResult = 'Cancel'; $skip.Location = New-Object System.Drawing.Point(352, 180)
+        $form.Controls.Add($skip); $form.CancelButton = $skip
+        $answer = $form.ShowDialog()
+        $p1 = $boxes[0].Text; $p2 = $boxes[1].Text
+        $form.Dispose()
+        if ($answer -ne 'OK') { return $false }
+        if (-not $p1) { [void][System.Windows.Forms.MessageBox]::Show("The password can't be empty.", "Remote Desktop password"); continue }
+        if ($p1 -cne $p2) { [void][System.Windows.Forms.MessageBox]::Show("The two passwords don't match.", "Remote Desktop password"); continue }
+        [BuildLsa]::Store($RdpSecretName, $p1)
+        $p1 = $p2 = $null
+        return $true
+    }
+}
+
+function Enable-RemoteDesktop {
+    $script = Join-Path $PSScriptRoot 'Enable-SupportRdp.ps1'
+    if (-not (Test-Path $script)) { throw "Enable-SupportRdp.ps1 is missing next to this script" }
+    if (-not [BuildLsa]::Exists($RdpSecretName)) {
+        Log-Event "  No Remote Desktop password from Setup; asking now."
+        if (-not (Read-RdpPassword)) { throw "no password given, so Remote Desktop was not turned on" }
+    }
+    $out = "$env:TEMP\Enable-SupportRdp.log"
+    $rdpArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"",
+        '-UserName', $env:USERNAME, '-PasswordSecret', $RdpSecretName, '-Shadow', 'Yes')
+    if ($SupportSshNetworks -and $SupportSshNetworks -notlike '{{*') { $rdpArgs += '-AllowFrom', "`"$SupportSshNetworks`"" }
+    $p = Start-Process powershell.exe -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError "$out.err" -ArgumentList $rdpArgs
+    Get-Content $out, "$out.err" -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | ForEach-Object { Log-Event "  $_" }
+    if ($p.ExitCode -ne 0) { throw "Enable-SupportRdp.ps1 exit code $($p.ExitCode) (see $out)" }
 }
 
 # ---------------------------------------------------------------------
@@ -78,6 +190,8 @@ $ApplicationList = @(
     @{ Name = "Google Drive";                  ID = "Google.GoogleDrive";                   Description = "Cloud storage and file sync with Google account" }
     @{ Name = "HASS Agent";                    Url = "https://github.com/hass-agent/HASS.Agent/releases"; Description = "Home Assistant agent (manual install; add the PC in HA first)" }
     @{ Name = "HWiNFO";                         ID = "REALiX.HWiNFO";                         Description = "Hardware temperatures, clocks and sensors (handy for gamers)" }
+    @{ Name = "Intel chipset drivers";         Command = { Install-Chipset 'Intel' };       Auto = 'GenuineIntel'; Description = "Intel Chipset Device Software from the install media (ticked by itself on Intel PCs)" }
+    @{ Name = "AMD chipset drivers";           Command = { Install-Chipset 'AMD' };         Auto = 'AuthenticAMD'; Description = "AMD Chipset Software from the install media (ticked by itself on AMD PCs)" }
     @{ Name = "Intel Driver & Support Assistant"; ID = "Intel.IntelDriverAndSupportAssistant"; Description = "Driver updater for Intel-based systems" }
     @{ Name = "Intel Graphics Software";       Url = "https://www.intel.com/content/www/us/en/download-center/home.html"; Description = "Intel graphics driver and settings (manual download; Intel DSA above also finds it)" }
     @{ Name = "iTunes";                        ID = "Apple.iTunes";                         Description = "Media player and sync tool for Apple devices" }
@@ -85,7 +199,7 @@ $ApplicationList = @(
     @{ Name = "K-Lite Codec";                  ID = "CodecGuide.K-LiteCodecPack.Full";      Description = "Codec pack for playing a wide range of media formats" }
     @{ Name = "Killer Performance Suite";      Url = "https://support.killernetworking.com/download/killer-performance-suite/"; Description = "QoS and bandwidth manager for Intel Killer NICs (manual install)" }
     @{ Name = "Lenovo Vantage";                Url = "https://support.lenovo.com/solutions/hf003321"; Description = "System manager for Lenovo laptops (manual download, not in winget)" }
-    @{ Name = "Logitech Options+";             ID = "Logitech.OptionsPlus";                 Description = "Settings for Logitech mice and keyboards" }
+    @{ Name = "Logitech Options+";             ID = "Logitech.OptionsPlus";                 Description = "Settings for Logitech mice and keyboards"; Fallback = { Install-LogiOptionsPlus } }
     @{ Name = "Logi Tune";                     ID = "Logitech.LogiTune";                    Description = "Webcam and headset settings for Logitech devices" }
     @{ Name = "Microsoft Office 2024";         Command = { Install-Office };                Description = "Word, Excel, PowerPoint, Outlook (from the Office folder on the install media)" }
     @{ Name = "Visual Studio Code";            ID = "Microsoft.VisualStudioCode";           Description = "Code editor with extensions for many languages" }
@@ -107,7 +221,8 @@ $ApplicationList = @(
     @{ Name = "Python 3.14";                   ID = "Python.Python.3.14";                   Description = "Python runtime for scripting and development" }
     @{ Name = "QNAP Qfinder";                  ID = "QNAP.QfinderPro";                      Description = "Utility to find and manage QNAP NAS devices" }
     @{ Name = "Remote help (SSH)";             Command = { Enable-RemoteHelp };            Description = "Lets whoever built this PC connect over SSH to help (their keys only, from their networks). Undo: Enable-SupportSsh.ps1 -Remove" }
-    @{ Name = "RustDesk";                      Command = { Install-GitHubMsi -Repo "rustdesk/rustdesk" -AssetPattern 'x86_64\.msi$' }; Description = "Remote access tool (latest MSI from GitHub; no longer in winget)" }
+    @{ Name = "Remote Desktop + shadow";       Command = { Enable-RemoteDesktop };         Description = "Remote Desktop with automatic sign-in (asks for a password) and shadowing (helper joins the session, Windows asks first). Undo: Enable-SupportRdp.ps1 -Disable" }
+    @{ Name = "RustDesk";                     Command = { Install-GitHubMsi -Repo "rustdesk/rustdesk" -AssetPattern 'x86_64\.msi$' }; Description = "Remote access tool (latest MSI from GitHub; no longer in winget)" }
     @{ Name = "Spotify";                       ID = "Spotify.Spotify";                      Description = "Streaming music service with playlists and podcasts" }
     @{ Name = "Steam";                         ID = "Valve.Steam";                          Description = "Game launcher and store for PC gaming" }
     @{ Name = "TeamViewer";                    ID = "TeamViewer.TeamViewer";                Description = "Remote desktop access and support tool" }
@@ -123,6 +238,12 @@ $ApplicationList = @(
     @{ Name = "Zoom";                          ID = "Zoom.Zoom";                            Description = "Video conferencing and meetings" }
 )
 if (-not $SupportSshKeys -or $SupportSshKeys -like '{{*') { $ApplicationList = @($ApplicationList | Where-Object { $_.Name -ne "Remote help (SSH)" }) }
+# Chipset items only when the installer is on the media (settings IntelChipsetExe / AmdChipsetExe)
+$ChipsetExe = @{ Intel = Join-Path $PSScriptRoot 'Drivers\Intel\SetupChipset.exe'; AMD = Join-Path $PSScriptRoot 'Drivers\AMD\AMD_Chipset_Software.exe' }
+if (-not (Test-Path $ChipsetExe.Intel)) { $ApplicationList = @($ApplicationList | Where-Object { $_.Name -ne "Intel chipset drivers" }) }
+if (-not (Test-Path $ChipsetExe.AMD))   { $ApplicationList = @($ApplicationList | Where-Object { $_.Name -ne "AMD chipset drivers" }) }
+$CpuVendor = "$((Get-CimInstance Win32_Processor | Select-Object -First 1).Manufacturer)".Trim()
+if (-not (Test-RdpEdition)) { $ApplicationList = @($ApplicationList | Where-Object { $_.Name -ne "Remote Desktop + shadow" }) }   # Home has no RDP server
 
 # winget exit codes that mean "nothing more to do"
 $WingetOkCodes = @{
@@ -247,6 +368,32 @@ function Install-GitHubMsi {
     if ($p.ExitCode -notin 0, 3010) { throw "msiexec exited with $($p.ExitCode)" }
 }
 
+function Install-Chipset {
+    param([ValidateSet('Intel', 'AMD')][string]$Maker)
+    $exe = $ChipsetExe[$Maker]
+    if (-not (Test-Path $exe)) { throw "$exe is not on the media" }
+    $sig = Get-AuthenticodeSignature $exe
+    if ($sig.Status -ne 'Valid') { throw "$exe signature is $($sig.Status)" }
+    # Intel: -s silent, -norestart. AMD: /S silent (it never restarts by itself).
+    $a = if ($Maker -eq 'Intel') { '-s', '-norestart' } else { '/S' }
+    $p = Start-Process $exe -ArgumentList $a -Wait -PassThru
+    if ($p.ExitCode -notin 0, 3010, 1641) { throw "$Maker chipset installer exited with $($p.ExitCode)" }
+}
+
+# winget's Logi Options+ failed with installer exit 1008 on a real PC (2026-12-28):
+# run Logitech's own installer with its documented silent switches and keep its log.
+function Install-LogiOptionsPlus {
+    $exe = Join-Path $env:TEMP "logioptionsplus_installer.exe"
+    $log = "$env:TEMP\LogiOptionsPlus"
+    Invoke-WebRequest -Uri "https://download01.logi.com/web/ftp/pub/techsupport/optionsplus/logioptionsplus_installer.exe" -OutFile $exe -UseBasicParsing
+    $sig = Get-AuthenticodeSignature $exe
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Logitech') { throw "installer signature is $($sig.Status)" }
+    New-Item -ItemType Directory -Force $log | Out-Null
+    $p = Start-Process $exe -ArgumentList "/quiet", "/analytics", "no", "/update", "no", "/log", "`"$log`"" -Wait -PassThru
+    Remove-Item $exe -Force -ErrorAction SilentlyContinue
+    if ($p.ExitCode -ne 0) { throw "Logitech installer exited with $($p.ExitCode) (log in $log)" }
+}
+
 function Install-ChromeMsi {
     $msi = Join-Path $env:TEMP "googlechromestandaloneenterprise64.msi"
     Invoke-WebRequest -Uri "https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi" -OutFile $msi -UseBasicParsing
@@ -328,6 +475,7 @@ function Show-ApplicationChecklist {
     foreach ($app in $Applications) {
         $item = New-Object System.Windows.Forms.ListViewItem($app.Name)
         [void]$item.SubItems.Add($app.Description)
+        if ($app.Auto -and $app.Auto -eq $CpuVendor) { $item.Checked = $true }   # matching chipset driver
         [void]$listView.Items.Add($item)
     }
     $form.Controls.Add($listView)
@@ -370,13 +518,37 @@ function Show-ApplicationChecklist {
 # =====================================================================
 # MAIN
 # =====================================================================
-Log-Event "Starting ApplicationsInstaller.ps1..."
+Log-Event "Starting ApplicationsInstaller.ps1$(if ($SelectOnly) { ' -SelectOnly' })..."
+
+if ($SelectOnly) {
+    # During Setup: pick now, install at first logon. Any failure here just means the
+    # checklist shows at first logon as before, so never stop Setup over it.
+    try {
+        $picked = @(Show-ApplicationChecklist -Applications $ApplicationList)
+        $lines = @("# Picked during Setup $(Get-Date -Format 'yyyy-MM-dd HH:mm'); one app name per line. Delete this file to see the checklist again.")
+        $lines += $picked | ForEach-Object { $_.Name }
+        if ($picked.Name -contains "Remote Desktop + shadow") {
+            if (Read-RdpPassword) { Log-Event "Remote Desktop password stored for first logon." }
+            else { $lines = $lines | Where-Object { $_ -ne "Remote Desktop + shadow" }; Log-Event "No Remote Desktop password given, so that item was dropped." }
+        }
+        Set-Content -Path $SelectionFile -Value $lines -Encoding ASCII
+        Log-Event "Saved $($lines.Count - 1) pick(s) to $SelectionFile`: $(($lines | Select-Object -Skip 1) -join ', ')"
+    } catch {
+        Log-Event "WARNING: the checklist could not be shown during Setup ($($_.Exception.Message)); it will show at first logon."
+    }
+    exit 0
+}
 
 if ($AppIds) {
     $wanted = $AppIds | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }
     $appsToInstall = @($ApplicationList | Where-Object { $wanted -contains $_.ID -or $wanted -contains $_.Name })
     $unknown = $wanted | Where-Object { $_ -notin $ApplicationList.ID -and $_ -notin $ApplicationList.Name }
     if ($unknown) { Log-Event "WARNING: Not in the application list, ignored: $($unknown -join ', ')" Yellow }
+} elseif (Test-Path $SelectionFile) {
+    $wanted = @(Get-Content $SelectionFile | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^#' })
+    $appsToInstall = @($ApplicationList | Where-Object { $wanted -contains $_.Name })
+    Log-Event "Using the picks made during Setup ($SelectionFile)."
+    Move-Item $SelectionFile ($SelectionFile -replace '\.txt$', '.used.txt') -Force   # a later run shows the checklist again
 } else {
     $appsToInstall = @(Show-ApplicationChecklist -Applications $ApplicationList)
 }
