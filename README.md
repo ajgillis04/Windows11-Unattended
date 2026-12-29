@@ -9,16 +9,20 @@ Windows Update done.
 ## What you get
 - Setup skips the language, edition and licence pages, and the TPM / Secure Boot / RAM checks.
 - **Nothing is wiped by accident**: Setup stops at the disk page so you pick the drive.
-  (The network install skips it only on a PC with a single blank disk.)
-- Asks for the computer name, then a **local account** (no Microsoft account, no online pages).
+  (It skips it only on a PC with a single internal disk that has no partitions.)
+- **All questions up front**, during Setup: computer name, username, the app checklist, and a
+  password only if you tick Remote Desktop. Then walk away: a **local account** (no Microsoft
+  account, no online pages) that signs in by itself, and the PC stays awake until it's done.
 - First logon: Wi-Fi profile, time zone, removes the preinstalled Store apps and some
   optional features, clean Start menu, privacy and Explorer settings.
 - **App checklist**: tick what you want, it installs with winget (winget source only, never the
-  Store). Office 2024 through the Office Deployment Tool.
+  Store). Office 2024 through the Office Deployment Tool. Optional remote help: key-only SSH,
+  and Remote Desktop with shadowing.
 - **Drivers**: on Dell, Lenovo and HP PCs the maker's own tool installs the drivers (drivers only,
   never BIOS) and is removed again; then Windows Update, which also brings drivers.
 - **BuildResults.txt** with the errors of every step and any device still missing a driver,
-  with the hardware ID to search for.
+  with the hardware ID to search for. It, a hardware summary and all the logs are copied to a
+  network share (or the USB stick) per PC.
 - **One more Windows Update pass** by itself after the final restart; its results are added to
   BuildResults.
 - **No surprise BitLocker**: automatic drive encryption is off (with a local account the
