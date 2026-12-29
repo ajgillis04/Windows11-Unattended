@@ -139,8 +139,8 @@ function Read-RdpPassword {
         $form.Add_Shown({ [BuildFocus]::Force($form.Handle); $form.Activate(); $boxes[0].Focus() })
         $info = New-Object System.Windows.Forms.Label
         $info.Text = "Remote Desktop needs a password on the account. It becomes the account's password, " +
-                     "and the PC signs in by itself, so nobody has to type it. Leave the password blank " +
-                     "on Windows' account page later."
+                     "and the PC signs in by itself, so nobody has to type it. (If Windows' account page " +
+                     "shows later, leave its password blank.)"
         $info.Location = New-Object System.Drawing.Point(12, 10); $info.Size = New-Object System.Drawing.Size(420, 60)
         $form.Controls.Add($info)
         $boxes = foreach ($i in 0, 1) {
