@@ -99,6 +99,32 @@ public static class BuildLsa {
 }
 '@
 
+# Dialogs shown during Setup start without keyboard focus (the console behind them has
+# it), so keys never reach them. Force them to the front the way Windows allows.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class BuildFocus {
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr pid);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int cmd);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+    public static void HideConsole() { IntPtr c = GetConsoleWindow(); if (c != IntPtr.Zero) ShowWindow(c, 0); }
+    public static void Force(IntPtr h) {
+        uint fg = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero), me = GetCurrentThreadId();
+        bool att = fg != me && AttachThreadInput(me, fg, true);
+        keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);   // an Alt tap lifts the foreground lock
+        ShowWindow(h, 5); BringWindowToTop(h); SetForegroundWindow(h);
+        if (att) AttachThreadInput(me, fg, false);
+    }
+}
+'@
+
 function Test-RdpEdition { (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').EditionID -notmatch 'Core' }
 
 # Two hidden boxes; returns $true once a matching, non-empty password is stored.
@@ -110,7 +136,7 @@ function Read-RdpPassword {
         $form.Size = New-Object System.Drawing.Size(460, 270)
         $form.StartPosition = "CenterScreen"; $form.TopMost = $true
         $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false; $form.MinimizeBox = $false
-        $form.Add_Shown({ $form.Activate() })
+        $form.Add_Shown({ [BuildFocus]::Force($form.Handle); $form.Activate(); $boxes[0].Focus() })
         $info = New-Object System.Windows.Forms.Label
         $info.Text = "Remote Desktop needs a password on the account. It becomes the account's password, " +
                      "and the PC signs in by itself, so nobody has to type it. Leave the password blank " +
@@ -454,10 +480,10 @@ function Show-ApplicationChecklist {
     $form.Size = New-Object System.Drawing.Size(720, 640)
     $form.StartPosition = "CenterScreen"
     $form.TopMost = $true
-    $form.Add_Shown({ $form.Activate() })
+    $form.Add_Shown({ [BuildFocus]::Force($form.Handle); $form.Activate(); $listView.Focus(); if ($listView.Items.Count) { $listView.Items[0].Focused = $true; $listView.Items[0].Selected = $true } })
 
     $label = New-Object System.Windows.Forms.Label
-    $label.Text = "Select the applications you want to install:"
+    $label.Text = "Select the applications you want to install (keyboard: arrows or first letter to move, Space to tick, Enter to install):"
     $label.AutoSize = $true
     $label.Location = New-Object System.Drawing.Point(10, 10)
     $form.Controls.Add($label)
@@ -524,6 +550,7 @@ if ($SelectOnly) {
     # During Setup: pick now, install at first logon. Any failure here just means the
     # checklist shows at first logon as before, so never stop Setup over it.
     try {
+        [BuildFocus]::HideConsole()     # otherwise it keeps the keyboard
         $picked = @(Show-ApplicationChecklist -Applications $ApplicationList)
         $lines = @("# Picked during Setup $(Get-Date -Format 'yyyy-MM-dd HH:mm'); one app name per line. Delete this file to see the checklist again.")
         $lines += $picked | ForEach-Object { $_.Name }
