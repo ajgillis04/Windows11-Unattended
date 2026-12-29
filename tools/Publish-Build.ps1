@@ -219,8 +219,12 @@ if ($Target -contains 'Pxe' -and $cfg.PublishPxe) {
     $n += Sync-Remote $t 'Share' $share $t.Share
     if (-not $WhatIf) {   # every run, so an interrupted copy still ends with the right permissions
         Test-SafePath $t.Tftp; Test-SafePath $t.Share
-        # tftp is read by the dnsmasq container; the share only by its Samba user's group
-        [void](Invoke-Remote $t "chmod -R a+rX '$($t.Tftp)' && chmod -R u=rwX,g=rX,o= '$($t.Share)'")
+        # tftp is read by the dnsmasq container; the share only by its Samba user's group.
+        # Files sftp creates get the SSH user's own group, so give everything the share
+        # folder's group first (the SSH user must be in it), and keep setgid on folders so
+        # new files inherit it. Without this, new files were unreadable over SMB and Setup
+        # stopped with 0x80070005 "cannot copy files" (2026-12-29).
+        [void](Invoke-Remote $t "chmod -R a+rX '$($t.Tftp)' && chgrp -R --reference='$($t.Share)' '$($t.Share)' && chmod -R u=rwX,g=rX,o= '$($t.Share)' && find '$($t.Share)' -type d -exec chmod g+s {} +")
         Say "  Permissions set." Green
     }
 }
