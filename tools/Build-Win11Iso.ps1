@@ -55,7 +55,8 @@ if ($msus) {
         Write-Host "Updates: building $($msus.Count) update file(s) into $($editions -join ', ') (30-60 minutes)..."
         $tmp = Join-Path (Split-Path $outIso) 'install-work'
         $mountW = "$tmp\mount"
-        if (Test-Path $mountW) { dism /English /Unmount-Image /MountDir:$mountW /Discard | Out-Null }
+        foreach ($old in "$tmp\mount", "$tmp\msu-mount") { if (Test-Path $old) { dism /English /Unmount-Image /MountDir:$old /Discard | Out-Null } }
+        dism /English /Cleanup-Mountpoints | Out-Null
         if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
         New-Item -ItemType Directory -Force $mountW | Out-Null
         $src = "$work\sources\install.wim"
@@ -66,29 +67,38 @@ if ($msus) {
             Export-WindowsImage -SourceImagePath $src -SourceIndex $img.ImageIndex -DestinationImagePath $one -CompressionType max | Out-Null
         }
         $n = @(Get-WindowsImage -ImagePath $one).Count
+        # How the updates go in (worked out 2026-12-29):
+        #  - Newer Windows updates are .msu files in WIM format, carrying their own servicing stack
+        #    (SSU-*.cab). The image's older stack can't read them (dism error 552 / 0x80070228,
+        #    "XML parse error" in ModelCompDB.xml), so that SSU goes in first, taken out of the .msu.
+        #  - Then only the newest Windows update (highest KB) with dism.exe; a "checkpoint" .msu in
+        #    the same folder is used by DISM itself if the image needs it. (Add-WindowsPackage with
+        #    the whole folder failed with 0x80070228.)
+        #  - Then .NET (the ndp .msu, an ordinary cabinet).
+        $winMsus = @($msus | Where-Object Name -notmatch 'ndp')
+        $netMsus = @($msus | Where-Object Name -match 'ndp')
+        $latest  = $winMsus | Sort-Object { [int]([regex]::Match($_.Name, 'kb(\d+)').Groups[1].Value) } | Select-Object -Last 1
+        $ssuDir  = "$tmp\ssu"; New-Item -ItemType Directory -Force $ssuDir | Out-Null
+        foreach ($m in $winMsus) {
+            $b = New-Object byte[] 5; $fs = [IO.File]::OpenRead($m.FullName); [void]$fs.Read($b, 0, 5); $fs.Close()
+            if ([Text.Encoding]::ASCII.GetString($b) -ne 'MSWIM') { continue }
+            $mm = "$tmp\msu-mount"; New-Item -ItemType Directory -Force $mm | Out-Null
+            dism /English /Mount-Image /ImageFile:"$($m.FullName)" /Index:1 /MountDir:$mm /ReadOnly | Out-Null
+            if ($LASTEXITCODE) { throw "Couldn't open $($m.Name) (dism exit $LASTEXITCODE)" }
+            Copy-Item "$mm\SSU-*.cab" $ssuDir -Force -ErrorAction SilentlyContinue
+            dism /English /Unmount-Image /MountDir:$mm /Discard | Out-Null
+        }
+        $ssu = Get-ChildItem $ssuDir -Filter 'SSU-*.cab' | Sort-Object { [version](($_.BaseName -replace '^SSU-', '') -replace '-.*$', '') } | Select-Object -Last 1
+        $steps = @(); if ($ssu) { $steps += $ssu }; if ($latest) { $steps += $latest }; $steps += $netMsus
+        function Add-Pkg([string]$file) {
+            Write-Host "  adding $(Split-Path $file -Leaf) ..."
+            $o = dism /English /Image:$mountW /Add-Package /PackagePath:"$file" /ScratchDir:$tmp 2>&1
+            if ($LASTEXITCODE -notin 0, 3010) { throw "dism /Add-Package $(Split-Path $file -Leaf) exit $LASTEXITCODE`: $(($o | Where-Object { "$_".Trim() } | Select-Object -Last 3) -join ' ')" }
+        }
         try {
             foreach ($i in 1..$n) {
                 Mount-WindowsImage -ImagePath $one -Index $i -Path $mountW -ScratchDirectory $tmp | Out-Null
-                # dism.exe, one file at a time: the checkpoint update first (lowest KB), then the
-                # month's own, then .NET. (Add-WindowsPackage with the folder failed with 0x80070228,
-                # "error applying the Unattend.xml file from the .msu package", 2026-12-29.)
-                # The image's own DISM, not the build machine's: an older dism.exe (10.0.26100 on a
-                # 26300 machine) can't read the newer updates' metadata (error 552 / 0x80070228,
-                # "XML parse error" in ModelCompDB.xml, 2026-12-29).
-                $dismDir = "$tmp\dism"
-                if (-not (Test-Path "$dismDir\dism.exe")) {
-                    New-Item -ItemType Directory -Force "$dismDir\Dism" | Out-Null
-                    Copy-Item "$mountW\Windows\System32\dism.exe" $dismDir -Force
-                    Copy-Item "$mountW\Windows\System32\Dism\*" "$dismDir\Dism" -Recurse -Force
-                }
-                $dismExe = "$dismDir\dism.exe"
-                Write-Host "  using DISM $((Get-Item $dismExe).VersionInfo.ProductVersion) from the image"
-                $order = @($msus | Where-Object Name -notmatch 'ndp' | Sort-Object Name) + @($msus | Where-Object Name -match 'ndp' | Sort-Object Name)
-                foreach ($m in $order) {
-                    Write-Host "  adding $($m.Name) ..."
-                    $o = & $dismExe /English /Image:$mountW /Add-Package /PackagePath:"$($m.FullName)" /ScratchDir:$tmp 2>&1
-                    if ($LASTEXITCODE -notin 0, 3010) { throw "dism /Add-Package $($m.Name) exit $LASTEXITCODE`: $(($o | Where-Object { "$_".Trim() } | Select-Object -Last 3) -join ' ')" }
-                }
+                foreach ($st in $steps) { Add-Pkg $st.FullName }
                 Dismount-WindowsImage -Path $mountW -Save -ScratchDirectory $tmp | Out-Null
                 Write-Host "  index $i of $n updated."
             }
