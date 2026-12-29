@@ -108,6 +108,8 @@
         <ProtectYourPC>3</ProtectYourPC>
         <HideEULAPage>true</HideEULAPage>
         <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <!-- SetupIdentity.ps1 creates the account in specialize, so skip Windows' account pages -->
+        <HideLocalAccountScreen>true</HideLocalAccountScreen>
       </OOBE>
 
 
