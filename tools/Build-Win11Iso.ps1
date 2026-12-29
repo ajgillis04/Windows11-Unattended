@@ -72,10 +72,21 @@ if ($msus) {
                 # dism.exe, one file at a time: the checkpoint update first (lowest KB), then the
                 # month's own, then .NET. (Add-WindowsPackage with the folder failed with 0x80070228,
                 # "error applying the Unattend.xml file from the .msu package", 2026-12-29.)
+                # The image's own DISM, not the build machine's: an older dism.exe (10.0.26100 on a
+                # 26300 machine) can't read the newer updates' metadata (error 552 / 0x80070228,
+                # "XML parse error" in ModelCompDB.xml, 2026-12-29).
+                $dismDir = "$tmp\dism"
+                if (-not (Test-Path "$dismDir\dism.exe")) {
+                    New-Item -ItemType Directory -Force "$dismDir\Dism" | Out-Null
+                    Copy-Item "$mountW\Windows\System32\dism.exe" $dismDir -Force
+                    Copy-Item "$mountW\Windows\System32\Dism\*" "$dismDir\Dism" -Recurse -Force
+                }
+                $dismExe = "$dismDir\dism.exe"
+                Write-Host "  using DISM $((Get-Item $dismExe).VersionInfo.ProductVersion) from the image"
                 $order = @($msus | Where-Object Name -notmatch 'ndp' | Sort-Object Name) + @($msus | Where-Object Name -match 'ndp' | Sort-Object Name)
                 foreach ($m in $order) {
                     Write-Host "  adding $($m.Name) ..."
-                    $o = dism /English /Image:$mountW /Add-Package /PackagePath:"$($m.FullName)" /ScratchDir:$tmp 2>&1
+                    $o = & $dismExe /English /Image:$mountW /Add-Package /PackagePath:"$($m.FullName)" /ScratchDir:$tmp 2>&1
                     if ($LASTEXITCODE -notin 0, 3010) { throw "dism /Add-Package $($m.Name) exit $LASTEXITCODE`: $(($o | Where-Object { "$_".Trim() } | Select-Object -Last 3) -join ' ')" }
                 }
                 Dismount-WindowsImage -Path $mountW -Save -ScratchDirectory $tmp | Out-Null
