@@ -107,6 +107,68 @@ else { Set-Tokens $office @{} ' PIDKEY="{{OFFICE_KEY}}"' }
 $null = [xml](Get-Content "$work\autounattend.xml" -Raw)
 $null = [xml](Get-Content $office -Raw)
 
+# --- 3b. one empty internal disk = no disk page (USB stick and ISO)
+# Setup's image (boot.wim index 2) gets autodisk.cmd as its shell: it ignores USB disks
+# (the stick itself) and, when exactly one other disk is left and it has no partitions,
+# starts Setup with autounattend-wipe-<disk>.xml. Anything else, or any doubt, starts
+# Setup with autounattend-run.xml, which stops at the disk page as before.
+. (Join-Path $PSScriptRoot 'AnswerFiles.ps1')
+$edition = $(if ($cfg.PxeEdition) { $cfg.PxeEdition } else { 'Windows 11 Pro' })
+New-RunAnswerFile -Build $work -Path "$work\autounattend-run.xml" -Edition $edition
+foreach ($n in 0..3) { New-RunAnswerFile -Build $work -Path "$work\autounattend-wipe-$n.xml" -Edition $edition -WipeDisk $n }
+Set-Content "$work\sources\win11-custom.tag" 'Marks the custom build media for autodisk.cmd.' -Encoding ASCII
+$mount = Join-Path (Split-Path $outIso) 'bootwim-mount'
+if (Test-Path $mount) { dism /English /Unmount-Image /MountDir:$mount /Discard | Out-Null; Remove-Item $mount -Recurse -Force }
+New-Item -ItemType Directory -Force $mount | Out-Null
+dism /English /Mount-Image /ImageFile:"$work\sources\boot.wim" /Index:2 /MountDir:$mount | Out-Null
+if ($LASTEXITCODE) { throw "boot.wim mount failed $LASTEXITCODE" }
+try {
+    $sys = "$mount\Windows\System32"
+    Set-Content -LiteralPath "$sys\winpeshl.ini" -Encoding ASCII -Value @(
+        '[LaunchApps]', '%SYSTEMROOT%\System32\wpeinit.exe', '%SYSTEMROOT%\System32\cmd.exe, /c %SYSTEMROOT%\System32\autodisk.cmd')
+    Set-Content -LiteralPath "$sys\autodisk.cmd" -Encoding ASCII -Value @'
+@echo off
+setlocal enabledelayedexpansion
+title Windows 11 install (custom build)
+set MEDIA=
+for %%d in (C D E F G H I J K L M N O P Q R S T U V W Y Z) do if exist %%d:\sources\win11-custom.tag set MEDIA=%%d:
+if not defined MEDIA goto plain
+set UA=!MEDIA!\autounattend-run.xml
+set COUNT=0
+set TARGET=
+for /l %%n in (0,1,7) do call :disk %%n
+if not "!COUNT!"=="1" goto run
+if !TARGET! gtr 3 goto run
+(echo select disk !TARGET!& echo list partition)> X:\ad-p.txt
+diskpart /s X:\ad-p.txt > X:\ad-p-out.txt
+find "There are no partitions" X:\ad-p-out.txt >nul && set UA=!MEDIA!\autounattend-wipe-!TARGET!.xml
+:run
+echo.
+echo   Internal disks found: !COUNT!
+if "!UA:wipe=!"=="!UA!" (echo   Setup will stop at the disk page so you can choose.) else (echo   One empty disk ^(disk !TARGET!^): it will be partitioned and installed automatically.)
+echo.
+X:\sources\setup.exe /unattend:!UA!
+goto :eof
+
+:plain
+rem not our media (or not found): normal Setup, which finds autounattend.xml itself
+X:\sources\setup.exe
+goto :eof
+
+:disk
+(echo select disk %1& echo detail disk)> X:\ad-d.txt
+diskpart /s X:\ad-d.txt > X:\ad-d-out.txt
+find "Disk %1 is now the selected disk" X:\ad-d-out.txt >nul || exit /b
+find /i "USB" X:\ad-d-out.txt >nul && exit /b
+set /a COUNT+=1
+set TARGET=%1
+exit /b
+'@
+} catch { dism /English /Unmount-Image /MountDir:$mount /Discard | Out-Null; throw }
+dism /English /Unmount-Image /MountDir:$mount /Commit | Out-Null
+if ($LASTEXITCODE) { throw "boot.wim unmount failed $LASTEXITCODE" }
+Remove-Item $mount -Recurse -Force
+
 # --- 4. bootable ISO (BIOS + UEFI)
 & $oscdimg -m -o -u2 "-bootdata:2#p0,e,b$work\boot\etfsboot.com#pEF,e,b$work\efi\microsoft\boot\efisys.bin" $work $outIso
 if ($LASTEXITCODE -ne 0) { throw "oscdimg failed: $LASTEXITCODE (exit 1 often means a VM still has the old ISO attached)" }

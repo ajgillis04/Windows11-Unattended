@@ -144,66 +144,11 @@ dism /English /Unmount-Image /MountDir:$mount /Commit
 if ($LASTEXITCODE) { throw "unmount failed $LASTEXITCODE" }
 Remove-Item $mount -Force
 
-# --- answer files for network installs
-# Setup run from a share validates strictly: UseConfigurationSet inside UserData (where the
-# USB copy has it; the USB's Setup ignores it) fails the whole file. Drop it: $OEM$ is
-# found under sources\ anyway.
-$xml = Get-Content -LiteralPath "$Build\autounattend.xml" -Raw
-$xml = [regex]::Replace($xml, '\s*<UseConfigurationSet>[^<]*</UseConfigurationSet>', '')
-# Setup run from a share also ignores the product key when choosing the edition and shows the
-# edition page, so name the image to install (PxeEdition, default Windows 11 Pro).
+# --- answer files for network installs (see AnswerFiles.ps1)
+. (Join-Path $PSScriptRoot 'AnswerFiles.ps1')
 $edition = $(if ($cfg.PxeEdition) { $cfg.PxeEdition } else { 'Windows 11 Pro' })
-$imageFile = @("$Build\sources\install.wim", "$Build\sources\install.esd") | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $imageFile) { throw "No install.wim or install.esd in $Build\sources" }
-$names = @(Get-WindowsImage -ImagePath $imageFile | ForEach-Object ImageName)
-if ($names -notcontains $edition) { throw "Edition '$edition' is not in $imageFile (has: $($names -join ', '))" }
-$installFrom = @"
-    <ImageInstall>
-      <OSImage>
-        <InstallFrom>
-          <MetaData wcm:action="add"><Key>/IMAGE/NAME</Key><Value>$([Security.SecurityElement]::Escape($edition))</Value></MetaData>
-        </InstallFrom>
-      </OSImage>
-    </ImageInstall>
-
-"@
-$marker = '<!-- No DiskConfiguration on purpose'
-if ($xml.IndexOf($marker) -lt 0) { throw 'marker comment not found in autounattend.xml' }
-$pxeXml = $xml.Replace($marker, $installFrom + '    ' + $marker)
-$null = [xml]$pxeXml
-Set-Content -LiteralPath "$Out\autounattend-pxe.xml" -Value $pxeXml -Encoding UTF8   # disk page
-# autounattend-wipe.xml: the same + DiskConfiguration/InstallTo for disk 0
-$disk = @'
-    <DiskConfiguration>
-      <Disk wcm:action="add">
-        <DiskID>0</DiskID>
-        <WillWipeDisk>true</WillWipeDisk>
-        <CreatePartitions>
-          <CreatePartition wcm:action="add"><Order>1</Order><Type>EFI</Type><Size>300</Size></CreatePartition>
-          <CreatePartition wcm:action="add"><Order>2</Order><Type>MSR</Type><Size>16</Size></CreatePartition>
-          <CreatePartition wcm:action="add"><Order>3</Order><Type>Primary</Type><Extend>true</Extend></CreatePartition>
-        </CreatePartitions>
-        <ModifyPartitions>
-          <ModifyPartition wcm:action="add"><Order>1</Order><PartitionID>1</PartitionID><Format>FAT32</Format><Label>System</Label></ModifyPartition>
-          <ModifyPartition wcm:action="add"><Order>2</Order><PartitionID>2</PartitionID></ModifyPartition>
-          <ModifyPartition wcm:action="add"><Order>3</Order><PartitionID>3</PartitionID><Format>NTFS</Format><Label>Windows</Label><Letter>C</Letter></ModifyPartition>
-        </ModifyPartitions>
-      </Disk>
-    </DiskConfiguration>
-    <ImageInstall>
-      <OSImage>
-        <InstallFrom>
-          <MetaData wcm:action="add"><Key>/IMAGE/NAME</Key><Value>__EDITION__</Value></MetaData>
-        </InstallFrom>
-        <InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo>
-      </OSImage>
-    </ImageInstall>
-
-'@
-$disk = $disk.Replace('__EDITION__', [Security.SecurityElement]::Escape($edition))
-$xml = $xml.Replace($marker, $disk + '    <!-- PXE copy, used ONLY when the PC has one disk with no partitions. Original note:' + $marker.Substring(4))
-$null = [xml]$xml   # must still parse
-Set-Content -LiteralPath "$Out\autounattend-wipe.xml" -Value $xml -Encoding UTF8
+New-RunAnswerFile -Build $Build -Path "$Out\autounattend-pxe.xml" -Edition $edition                  # disk page
+New-RunAnswerFile -Build $Build -Path "$Out\autounattend-wipe.xml" -Edition $edition -WipeDisk 0    # one blank disk
 
 Get-ChildItem $Out -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
 'Done.'
