@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # CheckForErrors.ps1
 # Aggregates logs and reports errors in a single BuildResults.txt
 # =====================================================================
@@ -159,9 +159,12 @@ if (Test-Path $SaveLog) {
         if (Test-Path $hwScript) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $hwScript -Path $hw *> "$env:TEMP\Get-HardwareSummary.log" }
         $logs = @($OutputFilePath, $hw) + @($LogFiles.Values) + @(Get-ChildItem $env:TEMP -Filter 'Enable-Support*.log' -ErrorAction SilentlyContinue | ForEach-Object FullName)
         # the share password is only needed again by the after-restart pass; blank it now if that isn't coming
-        $scrub = $AfterNote -like 'WARNING*'
-        $where = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $SaveLog -Path ($logs -join ',') -Scrub:$scrub | Select-Object -Last 1
-        if ($where) { Add-Content -Path $OutputFilePath -Value "`r`nBuild log and inventory saved to: $where" -Encoding UTF8 }
+        # (powershell -File can't take -Scrub:$false, so add the switch only when wanted)
+        $saveArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $SaveLog, '-Path', ($logs -join ','))
+        if ($AfterNote -like 'WARNING*') { $saveArgs += '-Scrub' }
+        $where = & powershell.exe @saveArgs 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Select-Object -Last 1
+        if ($where -and (Test-Path $where)) { Add-Content -Path $OutputFilePath -Value "`r`nBuild log and hardware summary saved to: $where" -Encoding UTF8 }
+        else { Add-Content -Path $OutputFilePath -Value "`r`nWARNING: the build log could not be saved: $where" -Encoding UTF8 }
     } catch {
         Add-Content -Path $OutputFilePath -Value "`r`nWARNING: the build log could not be saved: $($_.Exception.Message)" -Encoding UTF8
     }

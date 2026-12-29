@@ -400,10 +400,17 @@ function Install-Chipset {
     if (-not (Test-Path $exe)) { throw "$exe is not on the media" }
     $sig = Get-AuthenticodeSignature $exe
     if ($sig.Status -ne 'Valid') { throw "$exe signature is $($sig.Status)" }
-    # Intel (readme of SetupChipset 10.1.x): /exenoui /qn /norestart; -s is not accepted ("invalid command").
+    # Intel SetupChipset 10.1.x: only the wrapper's own switches. Tested in a VM 2026-12-28:
+    #   /exenoui /exenoupdates /exelog <file>  -> silent, exit 0 in ~30 s
+    #   adding /qn /norestart                  -> hangs with no log; -s -norestart -> "invalid command"
     # AMD: /S silent (it never restarts by itself).
-    $a = if ($Maker -eq 'Intel') { '/exenoui', '/qn', '/norestart', '/exenoupdates', '/exelog', "`"$env:TEMP\IntelChipset.log`"" } else { '/S' }
-    $p = Start-Process $exe -ArgumentList $a -Wait -PassThru
+    $a = if ($Maker -eq 'Intel') { '/exenoui', '/exenoupdates', '/exelog', "`"$env:TEMP\IntelChipset.log`"" } else { '/S' }
+    $p = Start-Process $exe -ArgumentList $a -PassThru
+    if (-not $p.WaitForExit(15 * 60 * 1000)) {   # never let it stall an unattended build
+        Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        $p.Kill()
+        throw "$Maker chipset installer still running after 15 minutes; stopped it"
+    }
     if ($p.ExitCode -notin 0, 3010, 1641) { throw "$Maker chipset installer exited with $($p.ExitCode)$(if ($Maker -eq 'Intel') { " (log: $env:TEMP\IntelChipset.log)" })" }
 }
 

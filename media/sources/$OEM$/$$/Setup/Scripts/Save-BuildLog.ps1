@@ -34,7 +34,12 @@ function Log-Event([string]$Message) {
 New-Item -ItemType Directory -Force $Root | Out-Null
 $nameFile = Join-Path $Root 'FolderName.txt'
 if (Test-Path $nameFile) { $name = (Get-Content $nameFile -Raw).Trim() }
-else { $name = "$env:COMPUTERNAME-$(Get-Date -Format yyyyMMdd)"; Set-Content $nameFile $name -Encoding ASCII }
+else {
+    # the new PC name only takes effect at the restart after the build, so use the pending one
+    $pc = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName' -ErrorAction SilentlyContinue).ComputerName
+    if (-not $pc) { $pc = $env:COMPUTERNAME }
+    $name = "$pc-$(Get-Date -Format yyyyMMdd)"; Set-Content $nameFile $name -Encoding ASCII
+}
 $local = Join-Path $Root $name
 New-Item -ItemType Directory -Force $local | Out-Null
 
