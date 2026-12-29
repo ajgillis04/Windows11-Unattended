@@ -268,6 +268,33 @@ function Add-PlexFirewallRules {
     }
 }
 
+# Qfinder Pro starts itself after install, asks for consent to usage-data collection,
+# triggers a firewall prompt and starts at every sign-in. Answer all of that up front.
+function Set-QfinderQuiet {
+    $exe = "${env:ProgramFiles(x86)}\QNAP\Qfinder\QfinderPro.exe"
+    Get-Process -Name QfinderPro -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    try {
+        $key = 'HKCU:\Software\QNAP\Qfinder'
+        if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
+        Set-ItemProperty $key -Name FromSilent  -Value 0 -Type DWord      # 1 = show the consent page
+        Set-ItemProperty $key -Name JoinUEP     -Value 0 -Type DWord      # no usage-data collection
+        Set-ItemProperty $key -Name RunAfterBoot -Value 'false' -Type String
+        foreach ($run in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run') {
+            Remove-ItemProperty $run -Name 'QfinderPro', 'Qfinder Pro' -ErrorAction SilentlyContinue
+        }
+        Log-Event "  Qfinder: consent answered (no data collection), not started at sign-in."
+    } catch { Log-Event "WARNING: Qfinder settings could not be written: $($_.Exception.Message)" Yellow }
+    foreach ($proto in "TCP", "UDP") {
+        $name = "qfinder-$($proto.ToLower())"
+        if (Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue) { continue }
+        try {
+            New-NetFirewallRule -Name $name -DisplayName "Qfinder Pro ($proto)" -Description "Lets Qfinder Pro find QNAP NAS boxes on the local network." `
+                -Program $exe -Protocol $proto -Direction Inbound -Profile Private -RemoteAddress LocalSubnet -Action Allow -ErrorAction Stop | Out-Null
+            Log-Event "Firewall rule $name created."
+        } catch { Log-Event "WARNING: Firewall rule $name could not be created: $($_.Exception.Message)" Yellow }
+    }
+}
+
 # ---------------------------------------------------------------------
 # CHECKLIST
 # ---------------------------------------------------------------------
@@ -393,6 +420,7 @@ foreach ($app in $appsToInstall) {
         if ($WingetOkCodes.ContainsKey($code)) {
             if ($code -eq 0 -or $code -eq -1978334967) { $results.Installed += $app.Name } else { $results.Already += $app.Name }
             Log-Event "  $($app.Name): $($WingetOkCodes[$code])." Green
+            if ($app.ID -eq "QNAP.QfinderPro") { Set-QfinderQuiet }
         } elseif ($app.Fallback) {
             Log-Event "  winget exit code $code (0x$('{0:X8}' -f $code)); trying the fallback installer..." Yellow
             & $app.Fallback
@@ -409,7 +437,7 @@ foreach ($app in $appsToInstall) {
 Write-Progress -Activity "Installing applications" -Completed
 
 # These start themselves after install and steal focus from the rest of the build.
-Get-Process -Name Discord, Plex, Plexamp, Spotify, Steam, EpicGamesLauncher -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process -Name Discord, Plex, Plexamp, Spotify, Steam, EpicGamesLauncher, QfinderPro -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 foreach ($app in $results.Manual) {
     try { Start-Process $app.Url } catch { Log-Event "WARNING: Could not open $($app.Url): $($_.Exception.Message)" Yellow }
