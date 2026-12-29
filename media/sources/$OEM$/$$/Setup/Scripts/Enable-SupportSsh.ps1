@@ -106,7 +106,14 @@ function Install-SshMsi {
     Invoke-WebRequest $msi.browser_download_url -OutFile $file -UseBasicParsing
     $sig = Get-AuthenticodeSignature $file
     if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft') { throw "MSI signature not valid Microsoft: $($sig.Status)" }
-    $p = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /qn /norestart" -Wait -PassThru
+    # 1618 = another install is still running (seen right after other app installs in a
+    # build); wait for it rather than falling back to the slow Windows feature.
+    for ($try = 1; $try -le 12; $try++) {
+        $p = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /qn /norestart" -Wait -PassThru
+        if ($p.ExitCode -ne 1618) { break }
+        Write-Host "  Another install is running; trying again in 15 seconds ($try/12)..."
+        Start-Sleep -Seconds 15
+    }
     Remove-Item $file -Force -ErrorAction SilentlyContinue
     if ($p.ExitCode -notin 0, 3010) { throw "OpenSSH MSI failed with exit code $($p.ExitCode)" }
     Write-Host "Installed OpenSSH $($rel.tag_name)."
