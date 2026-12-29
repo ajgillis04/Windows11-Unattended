@@ -85,7 +85,7 @@ Set-Tokens "$scripts\Save-BuildLog.ps1" @{                       # build log sha
 # Chipset installers for the "Intel/AMD chipset drivers" checklist items (not in winget)
 # Where to get them (no winget package for either):
 #   Intel: https://www.intel.com/content/www/us/en/download/19347/chipset-inf-utility.html
-#   AMD:   https://www.amd.com/en/support/download/drivers.html > Chipsets > your socket (AM5/AM4), or
+#   AMD:   https://www.amd.com/en/support/downloads/drivers.html/chipsets/am5/x870e.html (any Ryzen board), or
 #          https://www.techpowerup.com/download/amd-ryzen-chipset-drivers/ (same AMD-signed file, often newer)
 foreach ($c in @(@{ Key = 'IntelChipsetExe'; Dest = 'Drivers\Intel\SetupChipset.exe'; Signer = 'O=Intel Corporation' }, @{ Key = 'AmdChipsetExe'; Dest = 'Drivers\AMD\AMD_Chipset_Software.exe'; Signer = 'O=Advanced Micro Devices' })) {
     if (-not $cfg[$c.Key]) { continue }

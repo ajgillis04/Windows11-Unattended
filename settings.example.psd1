@@ -34,7 +34,7 @@
     # matching CPU. Neither is in winget: download the installers once and point to them here.
     # Wildcards are fine: the newest matching file is used, so updating = saving the new download there.
     #   Intel: https://www.intel.com/content/www/us/en/download/19347/chipset-inf-utility.html
-    #   AMD:   https://www.amd.com/en/support/download/drivers.html (Chipsets > your socket), or the same
+    #   AMD:   https://www.amd.com/en/support/downloads/drivers.html/chipsets/am5/x870e.html (any Ryzen board), or the same
     #          AMD-signed file at https://www.techpowerup.com/download/amd-ryzen-chipset-drivers/
     IntelChipsetExe = ''                                     # e.g. 'drivers\SetupChipset*.exe' (intel.com, Chipset INF Utility)
     AmdChipsetExe   = ''                                     # e.g. 'drivers\amd_chipset_software*.exe' (amd.com, Chipset Drivers)

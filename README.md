@@ -41,7 +41,7 @@ over a year old. Then rebuild.
 - Intel Chipset INF Utility (`SetupChipset.exe`):
   <https://www.intel.com/content/www/us/en/download/19347/chipset-inf-utility.html>
 - AMD Chipset Software (`amd_chipset_software_<version>.exe`):
-  <https://www.amd.com/en/support/download/drivers.html> (Chipsets, then your socket), or the
+  <https://www.amd.com/en/support/downloads/drivers.html/chipsets/am5/x870e.html> (one installer for every Ryzen board), or the
   same AMD-signed file, often newer, at <https://www.techpowerup.com/download/amd-ryzen-chipset-drivers/>
 
 The checklist ticks the matching one by itself (and Intel Driver & Support Assistant on Intel
