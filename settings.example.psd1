@@ -32,8 +32,9 @@
 
     # "Intel chipset drivers" / "AMD chipset drivers" checklist items, ticked by themselves on a
     # matching CPU. Neither is in winget: download the installers once and point to them here.
-    IntelChipsetExe = ''                                     # e.g. 'drivers\SetupChipset.exe' (intel.com, Chipset INF Utility)
-    AmdChipsetExe   = ''                                     # e.g. 'drivers\amd_chipset_software.exe' (amd.com, Chipset Drivers)
+    # Wildcards are fine: the newest matching file is used, so updating = saving the new download there.
+    IntelChipsetExe = ''                                     # e.g. 'drivers\SetupChipset*.exe' (intel.com, Chipset INF Utility)
+    AmdChipsetExe   = ''                                     # e.g. 'drivers\amd_chipset_software*.exe' (amd.com, Chipset Drivers)
 
     # Build-PxeFiles.ps1 (network install, optional)
     PxeServer      = '192.168.1.10'                          # the machine running the PXE container + SMB share
