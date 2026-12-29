@@ -148,21 +148,16 @@ $FinalMessage = $Header + $Summary + $AfterNote + $AppsSection + $DriversSection
 $FinalMessage | Out-File -FilePath $OutputFilePath -Encoding UTF8 -Force
 
 # =====================================================================
-# Build log + hardware/software inventory, saved locally and to the
+# Build log + hardware summary (no keys or accounts), saved locally and to the
 # build-log share (or the USB stick) by Save-BuildLog.ps1
 # =====================================================================
 $SaveLog = Join-Path $PSScriptRoot "Save-BuildLog.ps1"
 if (Test-Path $SaveLog) {
     try {
-        $invRoot = "$env:TEMP\BuildInventory"
-        $inv = Join-Path $PSScriptRoot "Get-PcInventory.ps1"
-        if (Test-Path $inv) {
-            Write-Host "Taking the hardware and software inventory..." -ForegroundColor Cyan
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $inv -OutputPath $invRoot *> "$env:TEMP\Get-PcInventory.log"
-        }
-        $logs = @($OutputFilePath, "$env:TEMP\Get-PcInventory.log") + @($LogFiles.Values) + @(Get-ChildItem $env:TEMP -Filter 'Enable-Support*.log' -ErrorAction SilentlyContinue | ForEach-Object FullName)
-        $invDir = Get-ChildItem $invRoot -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($invDir) { $logs += $invDir.FullName }
+        $hw = "$env:TEMP\Hardware.md"
+        $hwScript = Join-Path $PSScriptRoot "Get-HardwareSummary.ps1"
+        if (Test-Path $hwScript) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $hwScript -Path $hw *> "$env:TEMP\Get-HardwareSummary.log" }
+        $logs = @($OutputFilePath, $hw) + @($LogFiles.Values) + @(Get-ChildItem $env:TEMP -Filter 'Enable-Support*.log' -ErrorAction SilentlyContinue | ForEach-Object FullName)
         # the share password is only needed again by the after-restart pass; blank it now if that isn't coming
         $scrub = $AfterNote -like 'WARNING*'
         $where = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $SaveLog -Path ($logs -join ',') -Scrub:$scrub | Select-Object -Last 1
