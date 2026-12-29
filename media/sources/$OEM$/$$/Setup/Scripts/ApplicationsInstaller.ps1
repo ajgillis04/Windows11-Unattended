@@ -52,7 +52,7 @@ function Enable-RemoteHelp {
     $out = "$env:TEMP\Enable-SupportSsh.log"
     $p = Start-Process powershell.exe -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError "$out.err" -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"",
-        '-PublicKey', "`"$SupportSshKeys`"", '-AllowFrom', "`"$SupportSshNetworks`"")
+        '-PublicKey', "`"$SupportSshKeys`"", '-AllowFrom', "`"$SupportSshNetworks`"", '-UseMsi')   # quick GitHub MSI first; Windows feature as fallback
     Get-Content $out, "$out.err" -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | ForEach-Object { Log-Event "  $_" }
     if ($p.ExitCode -ne 0) { throw "Enable-SupportSsh.ps1 exit code $($p.ExitCode) (see $out)" }
 }

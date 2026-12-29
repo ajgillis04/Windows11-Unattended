@@ -87,16 +87,16 @@ if (-not $keys -or $bad) {
 #    If Windows can't fetch the feature (0x800f081f "source files could not be found", common
 #    with Windows Update policies or a damaged component store), fall back to Microsoft's
 #    Win32-OpenSSH MSI from GitHub. Both use the same sshd service and C:\ProgramData\ssh.
-if (-not $UseMsi -and -not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+function Install-SshFeature {
     $cap = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*' | Select-Object -First 1
     if ($cap -and $cap.State -ne 'Installed') {
-        Write-Host "Installing OpenSSH Server (a few minutes)..."
+        Write-Host "Installing the OpenSSH Server Windows feature (a few minutes)..."
         try { Add-WindowsCapability -Online -Name $cap.Name -ErrorAction Stop | Out-Null }
         catch { Write-Host "Windows feature install failed: $($_.Exception.Message.Trim())" -ForegroundColor Yellow }
     }
 }
-if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
-    Write-Host "Installing OpenSSH from Microsoft's GitHub release instead..."
+function Install-SshMsi {
+    Write-Host "Installing OpenSSH from Microsoft's GitHub release..."
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'ARM64' } else { 'Win64' }
     $rel  = Invoke-RestMethod 'https://api.github.com/repos/PowerShell/Win32-OpenSSH/releases/latest' -UseBasicParsing
@@ -107,9 +107,21 @@ if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
     $sig = Get-AuthenticodeSignature $file
     if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft') { throw "MSI signature not valid Microsoft: $($sig.Status)" }
     $p = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /qn /norestart" -Wait -PassThru
+    Remove-Item $file -Force -ErrorAction SilentlyContinue
     if ($p.ExitCode -notin 0, 3010) { throw "OpenSSH MSI failed with exit code $($p.ExitCode)" }
     Write-Host "Installed OpenSSH $($rel.tag_name)."
 }
+# -UseMsi: GitHub MSI first (quick), the Windows feature only if that fails.
+# Default: the Windows feature first, the MSI if that fails.
+if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+    if ($UseMsi) {
+        try { Install-SshMsi } catch { Write-Host "MSI install failed: $($_.Exception.Message)" -ForegroundColor Yellow; Install-SshFeature }
+    } else {
+        Install-SshFeature
+        if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { Install-SshMsi }
+    }
+}
+if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { throw "OpenSSH Server could not be installed." }
 
 # 2. Service: start once so it writes its default config and host keys
 Set-Service sshd -StartupType Automatic
