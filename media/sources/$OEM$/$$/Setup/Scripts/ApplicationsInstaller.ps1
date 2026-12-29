@@ -30,6 +30,23 @@ function Log-Event {
     Add-Content -Path $LogFileName -Value "[$timestamp] $Message" -Force
 }
 
+# Remote help: public SSH keys (';'-separated) and allowed networks (CIDR, ','-separated),
+# filled in by tools\Build-Win11Iso.ps1 from settings.local.psd1 (SupportSshKeys, SupportSshNetworks).
+# No keys = the "Remote help (SSH)" item is left off the checklist.
+$SupportSshKeys     = '{{SUPPORT_SSH_KEYS}}'
+$SupportSshNetworks = '{{SUPPORT_SSH_NETWORKS}}'
+
+function Enable-RemoteHelp {
+    $script = Join-Path $PSScriptRoot 'Enable-SupportSsh.ps1'
+    if (-not (Test-Path $script)) { throw "Enable-SupportSsh.ps1 is missing next to this script" }
+    $out = "$env:TEMP\Enable-SupportSsh.log"
+    $p = Start-Process powershell.exe -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError "$out.err" -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"",
+        '-PublicKey', "`"$SupportSshKeys`"", '-AllowFrom', "`"$SupportSshNetworks`"")
+    Get-Content $out, "$out.err" -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | ForEach-Object { Log-Event "  $_" }
+    if ($p.ExitCode -ne 0) { throw "Enable-SupportSsh.ps1 exit code $($p.ExitCode) (see $out)" }
+}
+
 # ---------------------------------------------------------------------
 # APPLICATION LIST
 #   ID      winget package ID (winget source only, never the Microsoft Store)
@@ -89,6 +106,7 @@ $ApplicationList = @(
     @{ Name = "PuTTY";                         ID = "PuTTY.PuTTY";                          Description = "SSH and telnet client for remote server access" }
     @{ Name = "Python 3.14";                   ID = "Python.Python.3.14";                   Description = "Python runtime for scripting and development" }
     @{ Name = "QNAP Qfinder";                  ID = "QNAP.QfinderPro";                      Description = "Utility to find and manage QNAP NAS devices" }
+    @{ Name = "Remote help (SSH)";             Command = { Enable-RemoteHelp };            Description = "Lets whoever built this PC connect over SSH to help (their keys only, from their networks). Undo: Enable-SupportSsh.ps1 -Remove" }
     @{ Name = "RustDesk";                      Command = { Install-GitHubMsi -Repo "rustdesk/rustdesk" -AssetPattern 'x86_64\.msi$' }; Description = "Remote access tool (latest MSI from GitHub; no longer in winget)" }
     @{ Name = "Spotify";                       ID = "Spotify.Spotify";                      Description = "Streaming music service with playlists and podcasts" }
     @{ Name = "Steam";                         ID = "Valve.Steam";                          Description = "Game launcher and store for PC gaming" }
@@ -104,6 +122,7 @@ $ApplicationList = @(
     @{ Name = "7-Zip";                         ID = "7zip.7zip";                            Description = "File archiver with a high compression ratio" }
     @{ Name = "Zoom";                          ID = "Zoom.Zoom";                            Description = "Video conferencing and meetings" }
 )
+if (-not $SupportSshKeys -or $SupportSshKeys -like '{{*') { $ApplicationList = @($ApplicationList | Where-Object { $_.Name -ne "Remote help (SSH)" }) }
 
 # winget exit codes that mean "nothing more to do"
 $WingetOkCodes = @{

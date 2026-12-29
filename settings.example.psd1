@@ -16,6 +16,11 @@
     WifiSsid       = ''                                      # empty = no Wi-Fi profile is added
     WifiPassword   = ''
 
+    # "Remote help (SSH)" on the app checklist: turns on the OpenSSH server with only these
+    # public keys, accepted only from these networks (plus the PC's own subnet). Empty = item hidden.
+    SupportSshKeys     = @()                                 # e.g. @('ssh-ed25519 AAAA... helper-laptop')
+    SupportSshNetworks = ''                                  # e.g. '192.168.1.0/24,10.0.0.0/24'
+
     # Build-PxeFiles.ps1 (network install, optional)
     PxeServer      = '192.168.1.10'                          # the machine running the PXE container + SMB share
     PxeShare       = 'win11'

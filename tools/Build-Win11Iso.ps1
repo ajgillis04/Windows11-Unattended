@@ -3,7 +3,7 @@
 
   1. Copies a stock Microsoft ISO into WorkFolder (fresh every time).
   2. Lays media\ over it: autounattend.xml, ReadmeWin11.txt, sources\$OEM$ (the scripts).
-  3. Fills in the {{PLACEHOLDERS}} from settings.local.psd1 (keys, time zone, Wi-Fi).
+  3. Fills in the {{PLACEHOLDERS}} from settings.local.psd1 (keys, time zone, Wi-Fi, remote-help SSH keys).
   4. Builds the bootable ISO with oscdimg (BIOS + UEFI).
 
   Run in an elevated PowerShell (mounting an ISO needs admin):
@@ -74,6 +74,9 @@ $ps1 = { param($v) ([string]$v).Replace("'", "''") }          # inside '...'
 Set-Tokens "$work\autounattend.xml" @{ PRODUCT_KEY = (& $xml $cfg.ProductKey) }
 Set-Tokens "$scripts\SetTimeZone.ps1" @{ TIME_ZONE = ($cfg.TimeZone -replace '[^A-Za-z0-9 ()+\-.]', '') }
 Set-Tokens "$scripts\CustomScripts.ps1" @{ WIFI_SSID = (& $ps1 $cfg.WifiSsid); WIFI_PASSWORD = (& $ps1 $cfg.WifiPassword) }
+Set-Tokens "$scripts\ApplicationsInstaller.ps1" @{                # remote help: no keys = item hidden
+    SUPPORT_SSH_KEYS     = (& $ps1 ((@($cfg.SupportSshKeys) | Where-Object { $_ }) -join ';'))
+    SUPPORT_SSH_NETWORKS = (& $ps1 ($cfg.SupportSshNetworks -replace '[^0-9./,:a-fA-F]', '')) }
 $office = "$scripts\Office\office.xml"
 if ($cfg.OfficeKey) { Set-Tokens $office @{ OFFICE_KEY = (& $xml $cfg.OfficeKey) } }
 else { Set-Tokens $office @{} ' PIDKEY="{{OFFICE_KEY}}"' }
