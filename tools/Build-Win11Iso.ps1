@@ -85,8 +85,11 @@ Set-Tokens "$scripts\Save-BuildLog.ps1" @{                       # build log sha
 # Chipset installers for the "Intel/AMD chipset drivers" checklist items (not in winget)
 foreach ($c in @(@{ Key = 'IntelChipsetExe'; Dest = 'Drivers\Intel\SetupChipset.exe' }, @{ Key = 'AmdChipsetExe'; Dest = 'Drivers\AMD\AMD_Chipset_Software.exe' })) {
     if (-not $cfg[$c.Key]) { continue }
-    $src = Get-RepoPath $cfg[$c.Key]
-    if (-not (Test-Path $src)) { Write-Warning "$($c.Key) not found: $src (item left off the checklist)"; continue }
+    # wildcards allowed: the newest matching file wins, so updating = dropping a new download in
+    $src = Get-ChildItem (Get-RepoPath $cfg[$c.Key]) -File -ErrorAction SilentlyContinue |
+        Sort-Object { [version]($_.VersionInfo.FileVersion -replace '[^0-9.].*$', '') }, LastWriteTime | Select-Object -Last 1 -ExpandProperty FullName
+    if (-not $src) { Write-Warning "$($c.Key) not found: $($cfg[$c.Key]) (item left off the checklist)"; continue }
+    if ((Get-Item $src).LastWriteTime -lt (Get-Date).AddYears(-1)) { Write-Warning "$($c.Key): $src is over a year old; a newer one may be out." }
     $sig = Get-AuthenticodeSignature $src
     if ($sig.Status -ne 'Valid') { Write-Warning "$($c.Key) signature is $($sig.Status): $src (item left off the checklist)"; continue }
     $dst = Join-Path $scripts $c.Dest
