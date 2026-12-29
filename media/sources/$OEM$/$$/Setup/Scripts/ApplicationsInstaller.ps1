@@ -400,18 +400,35 @@ function Install-Chipset {
     if (-not (Test-Path $exe)) { throw "$exe is not on the media" }
     $sig = Get-AuthenticodeSignature $exe
     if ($sig.Status -ne 'Valid') { throw "$exe signature is $($sig.Status)" }
-    # Intel SetupChipset 10.1.x: only the wrapper's own switches. Tested in a VM 2026-12-28:
-    #   /exenoui /exenoupdates /exelog <file>  -> silent, exit 0 in ~30 s
-    #   adding /qn /norestart                  -> hangs with no log; -s -norestart -> "invalid command"
+    # Intel SetupChipset 10.1.x is an Advanced Installer wrapper round an MSI. Its own "no UI"
+    # switches still showed the setup wizard on a real desktop (VM test 2026-12-29), and -s gives
+    # "invalid command". So unpack it (/extract:<dir>, no UI, a few seconds) and run the MSI
+    # with msiexec /qn, which is always silent. Tested in the VM 2026-12-29: exit 0 in ~30 s.
+    #   - /extract does nothing (still exit 0) unless the folder already exists
+    #   - the MSI's launch condition wants SETUPEXEDIR (set by the wrapper), else 1603
+    #     "This package can only be run from a bootstrapper"
     # AMD: /S silent (it never restarts by itself).
-    $a = if ($Maker -eq 'Intel') { '/exenoui', '/exenoupdates', '/exelog', "`"$env:TEMP\IntelChipset.log`"" } else { '/S' }
-    $p = Start-Process $exe -ArgumentList $a -PassThru
+    if ($Maker -eq 'Intel') {
+        $dir = Join-Path $env:TEMP 'IntelChipset'
+        Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        $x = Start-Process $exe -ArgumentList "/extract:`"$dir`"" -PassThru
+        if (-not $x.WaitForExit(5 * 60 * 1000)) { $x.Kill(); throw "Intel chipset unpack still running after 5 minutes; stopped it" }
+        $msi = Get-ChildItem $dir -Filter $(if ([Environment]::Is64BitOperatingSystem) { 'SetupChipset.x64.msi' } else { 'SetupChipset.msi' }) -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $msi) { throw "Intel chipset unpack (exit $($x.ExitCode)) gave no MSI in $dir" }
+        $log = Join-Path $env:TEMP 'IntelChipset.log'
+        $file = "$env:WINDIR\System32\msiexec.exe"
+        $a = '/i', "`"$($msi.FullName)`"", '/qn', '/norestart', "SETUPEXEDIR=`"$dir`"", '/l*v', "`"$log`""
+    } else {
+        $file = $exe; $a = '/S'; $log = $null
+    }
+    $p = Start-Process $file -ArgumentList $a -PassThru
     if (-not $p.WaitForExit(15 * 60 * 1000)) {   # never let it stall an unattended build
         Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
         $p.Kill()
         throw "$Maker chipset installer still running after 15 minutes; stopped it"
     }
-    if ($p.ExitCode -notin 0, 3010, 1641) { throw "$Maker chipset installer exited with $($p.ExitCode)$(if ($Maker -eq 'Intel') { " (log: $env:TEMP\IntelChipset.log)" })" }
+    if ($p.ExitCode -notin 0, 3010, 1641) { throw "$Maker chipset installer exited with $($p.ExitCode)$(if ($log) { " (log: $log)" })" }
 }
 
 # winget's Logi Options+ failed with installer exit 1008 on a real PC (2026-12-28):
