@@ -118,7 +118,8 @@ if ($Live) {
     $busy  = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -gt 4 -and $_.Name -notin 'Idle', 'System' } | Sort-Object CPU -Descending | Select-Object -First 5)
     $newest = Get-ChildItem $liveDir -File | Where-Object Name -notlike 'Progress*' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     $phase = switch -Wildcard ($state) {
-        '*SPECIALIZE_RESEAL_TO_OOBE' { 'OOBE (setup screens)' }
+        # Windows reports this from specialize on, so tell them apart by the setup screens' processes
+        '*SPECIALIZE_RESEAL_TO_OOBE' { if ($oobe) { 'OOBE (setup screens)' } else { 'Specialize (questions, settings)' } }
         '*UNDEPLOYABLE'              { 'Specialize' }
         '*COMPLETE'                  { if ($signedIn) { 'Desktop' } else { 'Setup done, nobody signed in' } }
         default                      { "$state" }

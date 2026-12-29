@@ -1,7 +1,8 @@
 <#
   Build-Win11Iso.ps1 - makes the custom Windows 11 ISO.
 
-  1. Copies a stock Microsoft ISO into WorkFolder (fresh every time).
+  1. Copies a stock Microsoft ISO into WorkFolder (fresh every time), and builds this month's
+     updates into the image if tools\Get-WindowsUpdates.ps1 has downloaded them.
   2. Lays media\ over it: autounattend.xml, ReadmeWin11.txt, sources\$OEM$ (the scripts).
   3. Fills in the {{PLACEHOLDERS}} from settings.local.psd1 (keys, time zone, Wi-Fi, remote-help SSH keys).
   4. Builds the bootable ISO with oscdimg (BIOS + UEFI).
@@ -34,6 +35,59 @@ try {
     if ($LASTEXITCODE -ge 8) { throw "robocopy from the ISO failed: $LASTEXITCODE" }
 } finally { Dismount-DiskImage -ImagePath $iso | Out-Null }
 attrib -r "$work\*" /s /d
+
+# --- 1b. this month's updates built into the image (tools\Get-WindowsUpdates.ps1 fetches them)
+# Only the editions in UpdateEditions are kept (default: Windows 11 Pro), since each one takes
+# as long again to update. The updated install.wim is cached next to the output ISO and used
+# again while the stock ISO and the update files are the same, so a rebuild for a script
+# change doesn't redo the slow part (about 30-60 minutes).
+$updates = Get-RepoPath $(if ($cfg.UpdatesFolder) { $cfg.UpdatesFolder } else { 'updates' })
+$msus = @(Get-ChildItem $updates -Filter *.msu -File -ErrorAction SilentlyContinue | Sort-Object Name)
+if ($msus) {
+    $editions = @($(if ($cfg.UpdateEditions) { $cfg.UpdateEditions } elseif ($cfg.PxeEdition) { $cfg.PxeEdition } else { 'Windows 11 Pro' }))
+    $cacheWim = Join-Path (Split-Path $outIso) 'install-updated.wim'
+    $stockItem = Get-Item $iso
+    $key = (@("$($stockItem.Name) $($stockItem.Length) $($stockItem.LastWriteTimeUtc.Ticks)") + ($editions | Sort-Object) + ($msus | ForEach-Object { "$($_.Name) $($_.Length)" })) -join "`n"
+    if ((Test-Path $cacheWim) -and (Test-Path "$cacheWim.key") -and ((Get-Content "$cacheWim.key" -Raw).Trim() -eq $key.Trim())) {
+        Write-Host "Updates: using the cached updated image ($($msus.Count) update file(s))."
+        Copy-Item $cacheWim "$work\sources\install.wim" -Force
+    } else {
+        Write-Host "Updates: building $($msus.Count) update file(s) into $($editions -join ', ') (30-60 minutes)..."
+        $tmp = Join-Path (Split-Path $outIso) 'install-work'
+        $mountW = "$tmp\mount"
+        if (Test-Path $mountW) { dism /English /Unmount-Image /MountDir:$mountW /Discard | Out-Null }
+        if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+        New-Item -ItemType Directory -Force $mountW | Out-Null
+        $src = "$work\sources\install.wim"
+        $one = "$tmp\one.wim"
+        foreach ($e in $editions) {
+            $img = Get-WindowsImage -ImagePath $src | Where-Object ImageName -eq $e
+            if (-not $img) { throw "Edition '$e' isn't in $src (see UpdateEditions)." }
+            Export-WindowsImage -SourceImagePath $src -SourceIndex $img.ImageIndex -DestinationImagePath $one -CompressionType max | Out-Null
+        }
+        $n = @(Get-WindowsImage -ImagePath $one).Count
+        try {
+            foreach ($i in 1..$n) {
+                Mount-WindowsImage -ImagePath $one -Index $i -Path $mountW -ScratchDirectory $tmp | Out-Null
+                # the whole folder at once: DISM applies a checkpoint update before the month's own
+                Add-WindowsPackage -Path $mountW -PackagePath $updates -ScratchDirectory $tmp -ErrorAction Stop | Out-Null
+                Dismount-WindowsImage -Path $mountW -Save -ScratchDirectory $tmp | Out-Null
+                Write-Host "  index $i of $n updated."
+            }
+        } catch { Dismount-WindowsImage -Path $mountW -Discard -ErrorAction SilentlyContinue | Out-Null; throw "Updating the image failed: $($_.Exception.Message)" }
+        # export again: drops the space the old files took, so the ISO and USB split stay smaller
+        $final = "$tmp\install.wim"
+        foreach ($i in 1..$n) { Export-WindowsImage -SourceImagePath $one -SourceIndex $i -DestinationImagePath $final -CompressionType max | Out-Null }
+        Move-Item $final $cacheWim -Force
+        Set-Content "$cacheWim.key" $key -Encoding UTF8
+        Remove-Item $tmp -Recurse -Force
+        Copy-Item $cacheWim "$work\sources\install.wim" -Force
+    }
+    $built = Get-WindowsImage -ImagePath "$work\sources\install.wim" -Index 1
+    Write-Host "Updates: image is now $($built.ImageName), version $($built.Version)."
+} else {
+    Write-Host "Updates: none in $updates (run tools\Get-WindowsUpdates.ps1 to add this month's); the image is stock."
+}
 
 # --- 2. our files on top
 robocopy (Join-Path $repo 'media') $work /E /NFL /NDL /NJH /NP | Out-Null

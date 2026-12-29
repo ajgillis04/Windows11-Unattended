@@ -92,8 +92,12 @@ foreach ($logName in $LogFiles.Keys) {
         $logContent = Get-Content -Path $logFile -ErrorAction SilentlyContinue
 
         # Match typical error patterns
+        # Lines indented 4+ spaces are an installer's own output, copied into the log (winget,
+        # msiexec). They aren't counted: the script's own line after them says whether the step
+        # failed. (winget's "Installer failed with exit code: 1008" was counted as an error on
+        # 2026-12-29 although the fallback installer then worked.)
         $errors = $logContent | Select-String -Pattern "error:", "^error", "failed", "exception" -CaseSensitive:$false |
-            Where-Object { $_.Line -notmatch 'WARNING:' }   # warnings are listed, not counted
+            Where-Object { $_.Line -notmatch 'WARNING:' -and $_.Line -notmatch '^\s{4}' }   # warnings are listed, not counted
         $warnings = $logContent | Select-String -Pattern 'WARNING:'
 
         if ($errors -and $errors.Count -gt 0) {

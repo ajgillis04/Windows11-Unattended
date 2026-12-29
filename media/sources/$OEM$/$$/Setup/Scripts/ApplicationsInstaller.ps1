@@ -128,8 +128,12 @@ public static class BuildFocus {
 function Test-RdpEdition { (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').EditionID -notmatch 'Core' }
 
 # Two hidden boxes; returns $true once a matching, non-empty password is stored.
+# "Show password" shows what was typed: during Setup the first key or two typed into a
+# new window can be lost, which looked like a mismatch of passwords typed correctly
+# (2026-12-29). Each retry starts with both boxes empty.
 function Read-RdpPassword {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $showIt = $false
     while ($true) {
         $form = New-Object System.Windows.Forms.Form
         $form.Text = "Remote Desktop password"
@@ -148,9 +152,14 @@ function Read-RdpPassword {
             $l.Text = @("Password:", "Same again:")[$i]; $l.Location = New-Object System.Drawing.Point(12, (82 + $i * 34)); $l.AutoSize = $true
             $form.Controls.Add($l)
             $t = New-Object System.Windows.Forms.TextBox
-            $t.UseSystemPasswordChar = $true; $t.Location = New-Object System.Drawing.Point(110, (79 + $i * 34)); $t.Width = 320
+            $t.UseSystemPasswordChar = -not $showIt; $t.Location = New-Object System.Drawing.Point(110, (79 + $i * 34)); $t.Width = 320
             $form.Controls.Add($t); $t
         }
+        $show = New-Object System.Windows.Forms.CheckBox
+        $show.Text = "Show password"; $show.Checked = $showIt; $show.AutoSize = $true
+        $show.Location = New-Object System.Drawing.Point(110, 146)
+        $show.Add_CheckedChanged({ foreach ($b in $boxes) { $b.UseSystemPasswordChar = -not $show.Checked } })
+        $form.Controls.Add($show)
         $ok = New-Object System.Windows.Forms.Button
         $ok.Text = "OK"; $ok.DialogResult = 'OK'; $ok.Location = New-Object System.Drawing.Point(264, 180)
         $form.Controls.Add($ok); $form.AcceptButton = $ok
@@ -158,11 +167,11 @@ function Read-RdpPassword {
         $skip.Text = "No RDP"; $skip.DialogResult = 'Cancel'; $skip.Location = New-Object System.Drawing.Point(352, 180)
         $form.Controls.Add($skip); $form.CancelButton = $skip
         $answer = $form.ShowDialog()
-        $p1 = $boxes[0].Text; $p2 = $boxes[1].Text
+        $p1 = $boxes[0].Text; $p2 = $boxes[1].Text; $showIt = $show.Checked
         $form.Dispose()
         if ($answer -ne 'OK') { return $false }
         if (-not $p1) { [void][System.Windows.Forms.MessageBox]::Show("The password can't be empty.", "Remote Desktop password"); continue }
-        if ($p1 -cne $p2) { [void][System.Windows.Forms.MessageBox]::Show("The two passwords don't match.", "Remote Desktop password"); continue }
+        if ($p1 -cne $p2) { [void][System.Windows.Forms.MessageBox]::Show("The two passwords don't match. Type them again; tick Show password to see what you typed (the first key pressed sometimes doesn't reach the box).", "Remote Desktop password"); continue }
         [BuildLsa]::Store($RdpSecretName, $p1)
         $p1 = $p2 = $null
         return $true

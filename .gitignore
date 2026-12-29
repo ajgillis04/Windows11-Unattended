@@ -10,3 +10,5 @@ media/sources/$OEM$/$$/Setup/Scripts/Office/setup.exe
 # Chipset installers you download yourself (IntelChipsetExe / AmdChipsetExe)
 drivers/
 media/sources/$OEM$/$$/Setup/Scripts/Drivers/
+# Monthly Windows updates (tools\Get-WindowsUpdates.ps1)
+updates/

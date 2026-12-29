@@ -61,4 +61,14 @@
         Tftp  = '/srv/pxe/tftp'                              # the PXE container's tftp folder
         Share = '/srv/pxe/win11'                             # the folder behind the PxeShare SMB share
     }
+
+    # Monthly updates built into the image (tools\Get-WindowsUpdates.ps1, Build-Win11Iso.ps1)
+    UpdateVersion  = '26H2'                                  # Windows 11 version of the stock ISO
+    UpdatesFolder  = 'updates'                               # where the downloaded updates go (git-ignored)
+    UpdateEditions = @('Windows 11 Pro')                     # editions kept in the image (default: PxeEdition)
+
+    # Monthly task (tools\Invoke-MonthlyBuild.ps1): who gets the result, and how it's sent.
+    # NotifyCommand gets the message (with To/Subject headers) on standard input, like sendmail -t.
+    NotifyTo       = ''                                      # e.g. 'you@example.com'
+    NotifyCommand  = ''                                      # e.g. 'ssh -i %USERPROFILE%\.ssh\id_ed25519 -o BatchMode=yes admin@nas.example /usr/sbin/sendmail -t'
 }

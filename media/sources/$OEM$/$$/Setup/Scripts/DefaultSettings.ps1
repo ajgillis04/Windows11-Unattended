@@ -143,6 +143,51 @@ powercfg -change -monitor-timeout-dc 5
 powercfg -change -standby-timeout-dc 15
 
 # =====================================================================
+# WAKE ON LAN (wired cards): a magic packet wakes the PC, other traffic doesn't
+# =====================================================================
+# Needs the card's own driver: Windows' built-in Realtek driver reports wake as
+# unsupported (seen 2026-12-29), so on those PCs this only works after the maker's
+# network driver is installed. The firmware must allow it too (often "Wake on LAN" or
+# "Power On by PCI-E"). Wi-Fi is left alone.
+Log-Event "Wake on LAN for wired network cards..."
+foreach ($nic in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.NdisPhysicalMedium -eq 14 -or $_.MediaType -eq '802.3' })) {
+    try {
+        $pm = Get-NetAdapterPowerManagement -Name $nic.Name -ErrorAction Stop
+        if ($pm.WakeOnMagicPacket -eq 'Unsupported') { Log-Event "  $($nic.InterfaceDescription): driver $($nic.DriverVersion) doesn't support it (install the maker's network driver)."; continue }
+        Set-NetAdapterPowerManagement -Name $nic.Name -WakeOnMagicPacket Enabled -WakeOnPattern Disabled -ErrorAction Stop
+        foreach ($p in @{ 'Wake on Magic Packet' = 'Enabled'; 'Wake on pattern match' = 'Disabled'; 'Shutdown Wake-On-Lan' = 'Enabled' }.GetEnumerator()) {
+            if (Get-NetAdapterAdvancedProperty -Name $nic.Name -DisplayName $p.Key -ErrorAction SilentlyContinue) {
+                Set-NetAdapterAdvancedProperty -Name $nic.Name -DisplayName $p.Key -DisplayValue $p.Value -NoRestart -ErrorAction SilentlyContinue
+            }
+        }
+        Log-Event "  $($nic.InterfaceDescription): wake on magic packet on, wake on other traffic off."
+    } catch { Log-Event "  WARNING: $($nic.InterfaceDescription): $($_.Exception.Message)" }
+}
+
+# =====================================================================
+# FILE SHARING + NETWORK DISCOVERY (Private networks only)
+# =====================================================================
+# The build sets the network to Private; Public networks stay closed.
+Log-Event "Turning on file and printer sharing and network discovery for Private networks..."
+foreach ($g in '@FirewallAPI.dll,-28502', '@FirewallAPI.dll,-32752') {   # File and Printer Sharing, Network Discovery (any language)
+    try { Get-NetFirewallRule -Group $g -ErrorAction Stop | Where-Object { $_.Profile -match 'Private|Any' } | Enable-NetFirewallRule -ErrorAction Stop }
+    catch { Log-Event "  WARNING: firewall group $g`: $($_.Exception.Message)" }
+}
+foreach ($svc in 'FDResPub', 'fdPHost', 'SSDPSRV', 'upnphost') {   # discovery: this PC shows up in File Explorer's Network
+    Set-Service -Name $svc -StartupType Automatic -ErrorAction SilentlyContinue
+    Start-Service -Name $svc -ErrorAction SilentlyContinue
+}
+
+# =====================================================================
+# "RECEIVE UPDATES FOR OTHER MICROSOFT PRODUCTS" (Office and the like)
+# =====================================================================
+# WindowsUpdate.ps1 registers the Microsoft Update service; this is the Settings switch.
+Log-Event "Turning on updates for other Microsoft products..."
+$mu = "HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings"
+if (-not (Test-Path $mu)) { New-Item -Path $mu -Force | Out-Null }
+Set-ItemProperty -Path $mu -Name AllowMUUpdateService -Value 1 -Type DWord
+
+# =====================================================================
 # CREATE C:\TEMP
 # =====================================================================
 
