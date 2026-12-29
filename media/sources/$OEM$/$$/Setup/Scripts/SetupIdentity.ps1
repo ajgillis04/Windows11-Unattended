@@ -63,6 +63,15 @@ while ($true) {
 Log-Event "Account created: $Username (local administrator, no password yet)"
 Set-Content -Path "C:\Windows\Setup\Scripts\Username.txt" -Value $Username
 
+# --- Tell OOBE an account already exists. Without this OOBE decides "accountNeeded", signs in
+# as defaultuser0 to show the account pages, and with those pages hidden it sits on
+# "Just a moment..." for ever (seen in a VM test 2026-12-28). This is the flag Setup itself
+# sets when the answer file creates the user.
+$oobeKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Setup\OOBE'
+New-Item -Path $oobeKey -Force | Out-Null
+Set-ItemProperty $oobeKey -Name UnattendCreatedUser -Value 1 -Type DWord
+Log-Event "OOBE told the account exists (UnattendCreatedUser = 1)."
+
 # --- Sign in to it once by itself, so the build (FirstLogonCommands) starts without anyone
 $wl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 Set-ItemProperty $wl -Name AutoAdminLogon   -Value '1'
