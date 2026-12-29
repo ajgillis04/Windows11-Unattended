@@ -34,6 +34,19 @@ Windows Update done.
 5. Later builds: `tools\Publish-Build.ps1` updates the USB stick, a NAS copy and the network
    install server in one go, copying only what changed.
 
+## Chipset drivers (optional, a download now and then)
+Intel's and AMD's chipset installers aren't in winget, so the build carries them. Save each
+into `drivers\` (git-ignored); the newest file there is used, and the build warns when it's
+over a year old. Then rebuild.
+- Intel Chipset INF Utility (`SetupChipset.exe`):
+  <https://www.intel.com/content/www/us/en/download/19347/chipset-inf-utility.html>
+- AMD Chipset Software (`amd_chipset_software_<version>.exe`):
+  <https://www.amd.com/en/support/download/drivers.html> (Chipsets, then your socket), or the
+  same AMD-signed file, often newer, at <https://www.techpowerup.com/download/amd-ryzen-chipset-drivers/>
+
+The checklist ticks the matching one by itself (and Intel Driver & Support Assistant on Intel
+PCs, which keeps Intel drivers current afterwards).
+
 ## Layout
 | Path | What |
 |---|---|

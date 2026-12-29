@@ -83,7 +83,11 @@ Set-Tokens "$scripts\Save-BuildLog.ps1" @{                       # build log sha
     BUILDLOG_PASSWORD  = (& $ps1 $cfg.BuildLogPassword)
     BUILDLOG_USB_LABEL = (& $ps1 $cfg.PublishUsbLabel) }
 # Chipset installers for the "Intel/AMD chipset drivers" checklist items (not in winget)
-foreach ($c in @(@{ Key = 'IntelChipsetExe'; Dest = 'Drivers\Intel\SetupChipset.exe' }, @{ Key = 'AmdChipsetExe'; Dest = 'Drivers\AMD\AMD_Chipset_Software.exe' })) {
+# Where to get them (no winget package for either):
+#   Intel: https://www.intel.com/content/www/us/en/download/19347/chipset-inf-utility.html
+#   AMD:   https://www.amd.com/en/support/download/drivers.html > Chipsets > your socket (AM5/AM4), or
+#          https://www.techpowerup.com/download/amd-ryzen-chipset-drivers/ (same AMD-signed file, often newer)
+foreach ($c in @(@{ Key = 'IntelChipsetExe'; Dest = 'Drivers\Intel\SetupChipset.exe'; Signer = 'O=Intel Corporation' }, @{ Key = 'AmdChipsetExe'; Dest = 'Drivers\AMD\AMD_Chipset_Software.exe'; Signer = 'O=Advanced Micro Devices' })) {
     if (-not $cfg[$c.Key]) { continue }
     # wildcards allowed: the newest matching file wins, so updating = dropping a new download in
     $src = Get-ChildItem (Get-RepoPath $cfg[$c.Key]) -File -ErrorAction SilentlyContinue |
@@ -91,7 +95,7 @@ foreach ($c in @(@{ Key = 'IntelChipsetExe'; Dest = 'Drivers\Intel\SetupChipset.
     if (-not $src) { Write-Warning "$($c.Key) not found: $($cfg[$c.Key]) (item left off the checklist)"; continue }
     if ((Get-Item $src).LastWriteTime -lt (Get-Date).AddYears(-1)) { Write-Warning "$($c.Key): $src is over a year old; a newer one may be out." }
     $sig = Get-AuthenticodeSignature $src
-    if ($sig.Status -ne 'Valid') { Write-Warning "$($c.Key) signature is $($sig.Status): $src (item left off the checklist)"; continue }
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch [regex]::Escape($c.Signer)) { Write-Warning "$($c.Key) is not validly signed by $($c.Signer): $src (item left off the checklist)"; continue }
     $dst = Join-Path $scripts $c.Dest
     New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
     Copy-Item $src $dst -Force

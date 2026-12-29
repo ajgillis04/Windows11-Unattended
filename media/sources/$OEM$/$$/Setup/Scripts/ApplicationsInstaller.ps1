@@ -218,7 +218,7 @@ $ApplicationList = @(
     @{ Name = "HWiNFO";                         ID = "REALiX.HWiNFO";                         Description = "Hardware temperatures, clocks and sensors (handy for gamers)" }
     @{ Name = "Intel chipset drivers";         Command = { Install-Chipset 'Intel' };       Auto = 'GenuineIntel'; Description = "Intel Chipset Device Software from the install media (ticked by itself on Intel PCs)" }
     @{ Name = "AMD chipset drivers";           Command = { Install-Chipset 'AMD' };         Auto = 'AuthenticAMD'; Description = "AMD Chipset Software from the install media (ticked by itself on AMD PCs)" }
-    @{ Name = "Intel Driver & Support Assistant"; ID = "Intel.IntelDriverAndSupportAssistant"; Description = "Driver updater for Intel-based systems" }
+    @{ Name = "Intel Driver & Support Assistant"; ID = "Intel.IntelDriverAndSupportAssistant"; Auto = 'GenuineIntel'; Description = "Keeps Intel drivers current after the build (ticked by itself on Intel PCs; tray app)" }
     @{ Name = "Intel Graphics Software";       Url = "https://www.intel.com/content/www/us/en/download-center/home.html"; Description = "Intel graphics driver and settings (manual download; Intel DSA above also finds it)" }
     @{ Name = "iTunes";                        ID = "Apple.iTunes";                         Description = "Media player and sync tool for Apple devices" }
     @{ Name = "Java 8";                        ID = "Oracle.JavaRuntimeEnvironment";        Description = "Runtime environment for Java-based applications" }
