@@ -108,8 +108,9 @@
         <ProtectYourPC>3</ProtectYourPC>
         <HideEULAPage>true</HideEULAPage>
         <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
-        <!-- SetupIdentity.ps1 creates the account in specialize, so skip Windows' account pages -->
-        <HideLocalAccountScreen>true</HideLocalAccountScreen>
+        <!-- Shown only as a fallback: SetupIdentity.ps1 writes Panther\Unattend\unattend.xml with the account and
+             HideLocalAccountScreen=true, which OOBE uses instead of this file -->
+        <HideLocalAccountScreen>false</HideLocalAccountScreen>
       </OOBE>
 
 
