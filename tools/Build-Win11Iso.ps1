@@ -55,7 +55,7 @@ if ($msus) {
         Write-Host "Updates: building $($msus.Count) update file(s) into $($editions -join ', ') (30-60 minutes)..."
         $tmp = Join-Path (Split-Path $outIso) 'install-work'
         $mountW = "$tmp\mount"
-        foreach ($old in "$tmp\mount", "$tmp\msu-mount") { if (Test-Path $old) { dism /English /Unmount-Image /MountDir:$old /Discard | Out-Null } }
+        foreach ($old in @("$tmp\mount")) { if (Test-Path $old) { dism /English /Unmount-Image /MountDir:$old /Discard | Out-Null } }
         dism /English /Cleanup-Mountpoints | Out-Null
         if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
         New-Item -ItemType Directory -Force $mountW | Out-Null
@@ -79,14 +79,16 @@ if ($msus) {
         $netMsus = @($msus | Where-Object Name -match 'ndp')
         $latest  = $winMsus | Sort-Object { [int]([regex]::Match($_.Name, 'kb(\d+)').Groups[1].Value) } | Select-Object -Last 1
         $ssuDir  = "$tmp\ssu"; New-Item -ItemType Directory -Force $ssuDir | Out-Null
-        foreach ($m in $winMsus) {
-            $b = New-Object byte[] 5; $fs = [IO.File]::OpenRead($m.FullName); [void]$fs.Read($b, 0, 5); $fs.Close()
-            if ([Text.Encoding]::ASCII.GetString($b) -ne 'MSWIM') { continue }
-            $mm = "$tmp\msu-mount"; New-Item -ItemType Directory -Force $mm | Out-Null
-            dism /English /Mount-Image /ImageFile:"$($m.FullName)" /Index:1 /MountDir:$mm /ReadOnly | Out-Null
-            if ($LASTEXITCODE) { throw "Couldn't open $($m.Name) (dism exit $LASTEXITCODE)" }
-            Copy-Item "$mm\SSU-*.cab" $ssuDir -Force -ErrorAction SilentlyContinue
-            dism /English /Unmount-Image /MountDir:$mm /Discard | Out-Null
+        if ($latest) {
+            $b = New-Object byte[] 5; $fs = [IO.File]::OpenRead($latest.FullName); [void]$fs.Read($b, 0, 5); $fs.Close()
+            if ([Text.Encoding]::ASCII.GetString($b) -eq 'MSWIM') {
+                # DISM won't mount a file named .msu (error 87), but it unpacks one
+                $ux = "$tmp\msu-unpack"; New-Item -ItemType Directory -Force $ux | Out-Null
+                dism /English /Apply-Image /ImageFile:"$($latest.FullName)" /Index:1 /ApplyDir:$ux | Out-Null
+                if ($LASTEXITCODE) { throw "Couldn't unpack $($latest.Name) (dism exit $LASTEXITCODE)" }
+                Copy-Item "$ux\SSU-*.cab" $ssuDir -Force -ErrorAction SilentlyContinue
+                Remove-Item $ux -Recurse -Force
+            }
         }
         $ssu = Get-ChildItem $ssuDir -Filter 'SSU-*.cab' | Sort-Object { [version](($_.BaseName -replace '^SSU-', '') -replace '-.*$', '') } | Select-Object -Last 1
         $steps = @(); if ($ssu) { $steps += $ssu }; if ($latest) { $steps += $latest }; $steps += $netMsus
