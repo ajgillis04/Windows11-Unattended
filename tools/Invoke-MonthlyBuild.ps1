@@ -44,7 +44,7 @@ $cfg = Import-PowerShellDataFile $settingsFile
 function Get-RepoPath([string]$p) { if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $repo $p } }
 
 if ($Register) {
-    $me = "$env:USERDOMAIN\$env:USERNAME"
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name   # USERDOMAIN reads WORKGROUP over SSH
     $cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
     # /NP: runs whether or not you're signed in, without storing your password (local files
     # and ssh keys only, which is all this needs)
