@@ -44,12 +44,29 @@ $cfg = Import-PowerShellDataFile $settingsFile
 function Get-RepoPath([string]$p) { if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $repo $p } }
 
 if ($Register) {
-$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name   # USERDOMAIN reads WORKGROUP over SSH
-    $cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
-    # /NP: runs whether or not you're signed in, without storing your password (local files
-    # and ssh keys only, which is all this needs)
-    schtasks /Create /TN 'Win11Build-Monthly' /TR $cmd /SC MONTHLY /MO SECOND /D WED /ST $At /RU $me /NP /RL HIGHEST /F
-    if ($LASTEXITCODE) { throw "schtasks failed ($LASTEXITCODE); run this from an elevated PowerShell." }
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name   # USERDOMAIN reads WORKGROUP over SSH
+    $sec = [Security.SecurityElement]
+    # S4U: runs whether or not you're signed in, without storing your password (local files
+    # and ssh keys only, which is all this needs). schtasks /NP still asks for a password, so
+    # the task is registered from XML. Monthly, second Wednesday.
+    $start = (Get-Date).Date.AddHours([int]($At -split ':')[0]).AddMinutes([int]($At -split ':')[1]).ToString('s')
+    $xml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Windows 11 build: monthly updates, rebuild, publish, email</Description></RegistrationInfo>
+  <Triggers><CalendarTrigger><StartBoundary>$start</StartBoundary><Enabled>true</Enabled>
+    <ScheduleByMonthDayOfWeek><Weeks><Week>2</Week></Weeks><DaysOfWeek><Wednesday /></DaysOfWeek>
+    <Months><January /><February /><March /><April /><May /><June /><July /><August /><September /><October /><November /><December /></Months>
+    </ScheduleByMonthDayOfWeek></CalendarTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>$($sec::Escape($me))</UserId><LogonType>S4U</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><StartWhenAvailable>true</StartWhenAvailable>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <WakeToRun>true</WakeToRun><ExecutionTimeLimit>PT6H</ExecutionTimeLimit><Enabled>true</Enabled></Settings>
+  <Actions Context="Author"><Exec><Command>powershell.exe</Command>
+    <Arguments>$($sec::Escape("-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""))</Arguments></Exec></Actions>
+</Task>
+"@
+    Register-ScheduledTask -TaskName 'Win11Build-Monthly' -Xml $xml -Force | Out-Null
     Write-Host "Task Win11Build-Monthly: second Wednesday of each month at $At. Run it now with: schtasks /Run /TN Win11Build-Monthly"
     return
 }
