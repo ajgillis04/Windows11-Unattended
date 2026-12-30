@@ -121,7 +121,7 @@ if ($Live) {
         # Windows reports this from specialize on, so tell them apart by the setup screens' processes
         '*SPECIALIZE_RESEAL_TO_OOBE' { if ($oobe) { 'OOBE (setup screens)' } else { 'Specialize (questions, settings)' } }
         '*UNDEPLOYABLE'              { 'Specialize' }
-        '*COMPLETE'                  { if ($signedIn) { 'Desktop' } else { 'Setup done, nobody signed in' } }
+        '*COMPLETE'                  { if ($signedIn -match 'defaultuser0') { 'OOBE (setup screens, first sign-in)' } elseif ($signedIn) { 'Desktop' } else { 'Setup done, nobody signed in' } }
         default                      { "$state" }
     }
     $p = New-Object System.Collections.Generic.List[string]

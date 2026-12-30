@@ -29,6 +29,37 @@ function Log-Event {
 
 Log-Event "Starting SetupIdentity.ps1..."
 
+# Bring this console to the front and keep it there: during specialize the "Getting ready"
+# screen can cover it, and the build then waits unseen at the name prompt (seen 2026-12-29).
+try {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class IdentityFocus {
+    [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr pid);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int cmd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    public static void Force() {
+        IntPtr h = GetConsoleWindow(); if (h == IntPtr.Zero) return;
+        uint fg = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero), me = GetCurrentThreadId();
+        bool att = fg != me && AttachThreadInput(me, fg, true);
+        keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);   // an Alt tap lifts the foreground lock
+        ShowWindow(h, 5);
+        SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0003);                          // HWND_TOPMOST, no move/size
+        SetForegroundWindow(h);
+        if (att) AttachThreadInput(me, fg, false);
+    }
+}
+'@
+    [IdentityFocus]::Force()
+} catch { Log-Event "Couldn't bring the window to the front: $($_.Exception.Message)" }
+
 # --- PC name (applied from ComputerName.txt by DefaultSettings.ps1)
 do {
     $ComputerName = (Read-Host "Enter computer name").Trim()
