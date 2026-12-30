@@ -78,9 +78,13 @@ function Log([string]$m) { $line = "[$(Get-Date -Format 'HH:mm:ss')] $m"; Write-
 # runs a repo script in its own PowerShell, every output line into the log; returns its exit code
 function Invoke-Step([string]$name, [string]$script, [string[]]$arguments = @()) {
     Log "--- $name"
-    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $script) @arguments 2>&1
+    # Continue here: in Windows PowerShell 5.1 a line on the child's stderr becomes an error
+    # record, and with Stop the first one (DISM progress) ended the whole run (2026-12-29).
+    # Lines are logged as they come, so a long build shows its progress in the log.
+    $ErrorActionPreference = 'Continue'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $script) @arguments 2>&1 |
+        ForEach-Object { $t = "$_".TrimEnd(); if ($t -and $t -notmatch '^\s*[\d.]+% complete$') { Log "    $t" } }
     $code = $LASTEXITCODE
-    foreach ($o in $out) { $t = "$o".TrimEnd(); if ($t) { Log "    $t" } }
     if ($code) { Log "$name exited with $code" }
     return $code
 }
@@ -117,7 +121,9 @@ try {
     Set-Content $stateFile ($titles -join "`n") -Encoding UTF8
     $result = 'OK'
 } catch {
-    $result = "FAILED: $($_.Exception.Message)"
+    $why = "$($_.Exception.Message)".Trim()
+    if (-not $why) { $why = ($_ | Out-String).Trim() }
+    $result = "FAILED: $why"
     Log $result
 } finally {
     $mins = [int]((Get-Date) - $started).TotalMinutes
