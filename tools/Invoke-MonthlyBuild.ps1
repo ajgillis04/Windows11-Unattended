@@ -83,7 +83,7 @@ function Invoke-Step([string]$name, [string]$script, [string[]]$arguments = @())
     # Lines are logged as they come, so a long build shows its progress in the log.
     $ErrorActionPreference = 'Continue'
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $script) @arguments 2>&1 |
-        ForEach-Object { $t = "$_".TrimEnd(); if ($t -and $t -notmatch '^\s*[\d.]+% complete$') { Log "    $t" } }
+        ForEach-Object { $t = "$_".TrimEnd(); if ($t -and $t -notmatch '^\s*[\d.]+% complete$' -and $t -ne 'System.Management.Automation.RemoteException') { Log "    $t" } }
     $code = $LASTEXITCODE
     if ($code) { Log "$name exited with $code" }
     return $code
